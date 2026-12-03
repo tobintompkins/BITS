@@ -33,6 +33,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     const { id } = await context.params;
     await removeHomepageSlideshowPhoto(id);
     revalidatePath("/");
+    revalidatePath("/church-family");
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof HomepageSlideshowError) return NextResponse.json({ error: error.message }, { status: error.status });

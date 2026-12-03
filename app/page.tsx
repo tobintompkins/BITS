@@ -1,21 +1,20 @@
 import { Show, SignInButton } from "@clerk/nextjs";
 
-import { AccountMenu } from "@/components/account/account-menu";
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 
-import { DisplayOptions } from "@/components/accessibility/display-options";
 import { ChurchFamilySlideshow } from "@/components/home/church-family-slideshow";
 import { ChurchServiceAlertBanner } from "@/components/home/church-service-alert-banner";
 import { HomepageSlideshowManager } from "@/components/home/homepage-slideshow-manager";
+import { PublicSiteHeader } from "@/components/home/public-site-header";
 import { PrayerWall } from "@/components/home/prayer-wall";
 import { findPublicPrayerWallRequests } from "@/server/repositories/care-engagement.repository";
 import { findPublicOrganization } from "@/server/repositories/public-organization.repository";
 import { getPublicChurchServiceAlert } from "@/server/services/church-service-alert.service";
 import { HomepagePhotoEditor } from "@/components/home/homepage-photo-editor";
 import { optionalHomepagePhotoAdmin, publicHomepagePhoto } from "@/server/services/homepage-photo.service";
-import { publicHomepageSlideshow } from "@/server/services/homepage-slideshow.service";
+import { publicChurchFamilyAlbums, publicHomepageSlideshow } from "@/server/services/homepage-slideshow.service";
 
 const guestOptions = [
   {
@@ -63,8 +62,8 @@ const guestOptions = [
 
 export default async function Home() {
   await connection();
-  const [homepagePhoto, photoAdmin, slideshow] = await Promise.all([
-    publicHomepagePhoto(), optionalHomepagePhotoAdmin(), publicHomepageSlideshow(),
+  const [homepagePhoto, photoAdmin, slideshow, albums] = await Promise.all([
+    publicHomepagePhoto(), optionalHomepagePhotoAdmin(), publicHomepageSlideshow(), publicChurchFamilyAlbums(),
   ]);
   const slideshowSlides = slideshow.map((photo) => ({
     src: `/api/homepage-slideshow/${photo.id}`,
@@ -81,44 +80,7 @@ export default async function Home() {
 
   return (
     <main className="min-h-screen bg-[var(--bits-page)]">
-      <header className="border-b-4 border-[var(--bits-gold)] bg-[var(--bits-navy)] text-white shadow-md">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:gap-4 sm:px-6 lg:px-8">
-          <Link href="/" className="group flex min-w-0 items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="grid h-11 w-11 place-items-center rounded-full border-2 border-[var(--bits-gold)] text-2xl font-semibold text-[var(--bits-gold)]"
-            >
-              ✝
-            </span>
-            <span className="text-lg font-semibold leading-tight text-white">
-              First UPC of Saco
-            </span>
-          </Link>
-
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <DisplayOptions />
-            <Show when="signed-out">
-              <SignInButton mode="redirect">
-                <button
-                  type="button"
-                  className="bits-button rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--bits-gold)]"
-                >
-                  Member Sign In
-                </button>
-              </SignInButton>
-            </Show>
-            <Show when="signed-in">
-              <Link
-                href="/portal"
-                className="bits-button rounded-xl bg-[var(--bits-gold)] px-4 py-2 text-sm font-bold text-[var(--bits-navy)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                Member Portal
-              </Link>
-              <AccountMenu />
-            </Show>
-          </div>
-        </div>
-      </header>
+      <PublicSiteHeader current="home" />
 
       {publicAlert.status === "READY" ? (
         <ChurchServiceAlertBanner alert={publicAlert.alert} />
@@ -179,7 +141,7 @@ export default async function Home() {
                   <p className="px-3 py-2 text-sm font-semibold text-[var(--bits-gold)]">Our Church Family</p>
                 </div>
               )}
-              {photoAdmin ? <HomepageSlideshowManager photos={slideshow} /> : null}
+              {photoAdmin ? <HomepageSlideshowManager photos={slideshow} albums={albums} /> : null}
             </div>
           ) : null}
         </div>

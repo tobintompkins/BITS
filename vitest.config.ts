@@ -6,7 +6,7 @@ import { ISOLATED_ONLY_TEST_GLOBS } from "./lib/testing/isolated-database";
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["**/*.{test,spec}.ts"],
+    include: ["**/*.{test,spec}.ts", "**/*.{test,spec}.tsx"],
     exclude: [
       "**/node_modules/**",
       "**/e2e/**",

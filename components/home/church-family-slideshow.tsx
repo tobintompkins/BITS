@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { DISPLAY_PREFERENCES_CHANGE_EVENT } from "@/lib/accessibility/display-preferences";
@@ -88,7 +89,16 @@ export function ChurchFamilySlideshow({ photos }: { photos: ChurchFamilySlide[] 
             </div>
           ))}
         </div>
-        <p className="px-3 py-2 text-sm font-semibold text-[var(--bits-gold)]">Our Church Family</p>
+        <div className="px-3 py-2">
+          <p className="text-sm font-semibold text-[var(--bits-gold)]">Our Church Family</p>
+          <p className="mt-0.5 text-xs text-white/70">See life at First UPC of Saco.</p>
+          <Link
+            href="/church-family"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-white underline decoration-[var(--bits-gold)] underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--bits-gold)]"
+          >
+            View All Photos
+          </Link>
+        </div>
         <p className="sr-only" aria-live="polite">
           {`Photo ${index + 1} of ${count}: ${active.alt}`}
         </p>

@@ -628,6 +628,7 @@ model Organization {
 
   homepagePhoto             HomepagePhoto?
   homepageSlideshowPhotos   HomepageSlideshowPhoto[]
+  churchFamilyAlbums        ChurchFamilyAlbum[]
   churchPersonProfiles      ChurchPersonProfile[]
   memberships               OrganizationMembership[]
   households                Household[]
@@ -2915,16 +2916,39 @@ model ChurchTeamAssignment {
   @@map("church_team_assignments")
 }
 
+model ChurchFamilyAlbum {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  slug           String
+  name           String
+  description    String
+  sortOrder      Int
+  coverPhotoId   String?  @unique @db.Uuid
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  photos         HomepageSlideshowPhoto[] @relation("ChurchFamilyAlbumPhotos")
+  coverPhoto     HomepageSlideshowPhoto? @relation("ChurchFamilyAlbumCover", fields: [coverPhotoId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, sortOrder])
+  @@map("church_family_albums")
+}
+
 model HomepageSlideshowPhoto {
   id             String   @id @default(uuid()) @db.Uuid
   organizationId String   @db.Uuid
+  albumId        String   @db.Uuid
   image          Bytes
   alt            String
   sortOrder      Int
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  album          ChurchFamilyAlbum @relation("ChurchFamilyAlbumPhotos", fields: [albumId], references: [id], onDelete: Restrict)
+  coverOf        ChurchFamilyAlbum? @relation("ChurchFamilyAlbumCover")
 
   @@index([organizationId, sortOrder])
+  @@index([albumId])
   @@map("homepage_slideshow_photos")
 }

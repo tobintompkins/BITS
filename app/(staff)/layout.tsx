@@ -312,7 +312,7 @@ export default async function StaffLayout({
               BITS · Leadership Portal
             </p>
             <p className="text-lg font-semibold text-white">
-              Bring In The Sheaves
+              First UPC of Saco
             </p>
             {churchName ? (
               <p className="mt-1 truncate text-sm text-white/85">

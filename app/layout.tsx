@@ -22,8 +22,9 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "BITS — Bring In The Sheaves",
-  description: "Charitable giving management for churches and faith organizations",
+  title: "First UPC of Saco",
+  description:
+    "Welcome to First UPC of Saco—worship, fellowship, prayer, events, and church family.",
 };
 
 export default function RootLayout({
