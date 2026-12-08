@@ -249,6 +249,9 @@ export default async function StaffLayout({
       description: "Update church settings and staff access. A church title does not grant these permissions.",
       items: [
         { href: "/settings/organization", label: "Organization Settings" },
+        ...(organizationAccess?.canEdit
+          ? [{ href: "/administration/website-content", label: "Website Content" }]
+          : []),
         ...staffLeadershipDocumentNavItems(Boolean(organizationAccess?.canEdit)),
         ...(engagementAccess?.canManageSpiritualGiftCatalog ||
         engagementAccess?.canViewSpiritualGifts

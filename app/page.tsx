@@ -13,8 +13,10 @@ import { findPublicPrayerWallRequests } from "@/server/repositories/care-engagem
 import { findPublicOrganization } from "@/server/repositories/public-organization.repository";
 import { getPublicChurchServiceAlert } from "@/server/services/church-service-alert.service";
 import { HomepagePhotoEditor } from "@/components/home/homepage-photo-editor";
+import { HomepageWelcomeCopy } from "@/components/home/homepage-welcome";
 import { optionalHomepagePhotoAdmin, publicHomepagePhoto } from "@/server/services/homepage-photo.service";
 import { publicChurchFamilyAlbums, publicHomepageSlideshow } from "@/server/services/homepage-slideshow.service";
+import { publicHomepageWelcome } from "@/server/services/homepage-welcome.service";
 
 const guestOptions = [
   {
@@ -62,8 +64,8 @@ const guestOptions = [
 
 export default async function Home() {
   await connection();
-  const [homepagePhoto, photoAdmin, slideshow, albums] = await Promise.all([
-    publicHomepagePhoto(), optionalHomepagePhotoAdmin(), publicHomepageSlideshow(), publicChurchFamilyAlbums(),
+  const [homepagePhoto, photoAdmin, slideshow, albums, welcome] = await Promise.all([
+    publicHomepagePhoto(), optionalHomepagePhotoAdmin(), publicHomepageSlideshow(), publicChurchFamilyAlbums(), publicHomepageWelcome(),
   ]);
   const slideshowSlides = slideshow.map((photo) => ({
     src: `/api/homepage-slideshow/${photo.id}`,
@@ -93,18 +95,11 @@ export default async function Home() {
         />
         <div className={`relative mx-auto grid w-full max-w-7xl items-start gap-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-6 ${showSlideshow ? "lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]"}`}>
           <div className="flex min-w-0 items-center py-1 lg:min-h-full">
-            <div>
-              <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
-                Welcome Home
-              </h1>
-              <p className="mt-2 text-sm leading-6 text-white/85 sm:text-base">
-                Where Everybody is Somebody
-                <span className="block">and Jesus Christ is Lord</span>
-              </p>
-              <p className="mt-2 text-sm leading-5 text-white/65">
-                We’re glad you’re here. How can we help you today?
-              </p>
-            </div>
+            <HomepageWelcomeCopy
+              heading={welcome.heading}
+              welcomeMessage={welcome.welcomeMessage}
+              introduction={welcome.introduction}
+            />
           </div>
 
           <figure className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-white/15 bg-white/10 shadow-xl">

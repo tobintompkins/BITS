@@ -260,7 +260,7 @@ The detailed phase lists below preserve requested scope; they are not all comple
 | 7 — Pastoral care | Existing foundation, not an untouched phase. Audit original and expanded care requirements before adding duplicate functionality. |
 | 8 — Operations | Facilities/conflicts, inventory/checkout, maintenance, purchase requests and document library present. Approval completeness, meeting minutes and protected board-document workflow need confirmation. |
 | 8B — Reliability/usability | Help, display options and kiosk present. Offline contingency, monitoring, broad device testing and staging validation remain. |
-| 9 — Website/CMS | Public pages exist; full editorial CMS, revision/publish workflow and media management not established. |
+| 9 — Website/CMS | Public pages exist. Milestone 1, homepage welcome draft/preview/publish, is implemented locally and is not deployed. The rest of the CMS scope below is not started. |
 | 10 — Launch | Not verified. Pastor/board review, production configuration, test accounts, backup/rollback rehearsal, training and acceptance remain. |
 
 ### Core 08 storage verification (October 14, 2026)
@@ -996,6 +996,57 @@ The public site will use **First UPC of Saco** branding. BITS branding remains
 inside the private Leadership Portal. CMS work must preserve the separation
 between public content, each member's private portal information, and
 role-protected leadership data.
+
+### CMS scope
+
+The CMS edits the existing website. It does not replace the current layout, navy-and-gold colors, navigation, or page structure. A layout change is a separate proposal and needs a preview before approval.
+
+Public website content stays separate from private member, financial, family, and pastoral-care records. The work reuses the current content models, editors, uploads, Clerk sign-in, and church-administrator authorization. It does not add a second account system or new roles.
+
+The full scope, kept in this section, is:
+
+- Page and section editing
+- Homepage content
+- Existing photos and slideshows
+- Leadership and team profiles
+- Announcements
+- Sermons
+- Ministry and visitor information
+- Public event content
+- Media management
+- Menus and footer links
+- Branding
+- Drafts and previews
+- Publishing permissions
+- Scheduled publishing
+- Revision history
+- Rollback
+- Accessibility
+- Search metadata
+- Backup and export
+
+### CMS milestones
+
+Each milestone is finished only when its own checks pass. Later milestones are not part of the current patch.
+
+| Milestone | Scope | Completion looks like | Status |
+|---|---|---|---|
+| 1 | Homepage welcome heading, welcome message, and introductory text | An active church administrator can save a private draft, preview it, and publish it. The original welcome remains public until a publication. The previous published version can be restored. Members, signed-out visitors, suspended administrators, and other churches cannot edit, preview, or publish. Plain text only. | Locally implemented on November 26, 2026. Not deployed. A new `homepage_welcomes` table is required before a database can store drafts. The public homepage still shows the original welcome when that table or a published row is missing. |
+| 2 | Remaining existing homepage text | Giving invitation, guest cards, member-access text, and footer slogan can use the same draft, preview, and publish flow without a redesign. | Not started |
+| 3 | Photos and slideshow in the publishing flow | The existing pastor-photo and slideshow tools remain; a later milestone can connect them to draft and publish. | Not started |
+| 4 | Leadership and team profiles | Public team pages keep the existing profile tools. Further editorial workflow is separate. | Not started |
+| 5 | Public announcements | Church announcements can be drafted and published onto the existing public pages. | Not started |
+| 6 | Sermons and media | Sermon and media records can be managed without mixing them with private care or giving records. | Not started |
+| 7 | Ministry and visitor information | Existing ministry and visit pages can be edited as public content. | Not started |
+| 8 | Public event content | Public event descriptions can be edited separately from private registration records. | Not started |
+| 9 | Menus, footer links, and branding | Navigation labels, footer links, and branding can be edited without changing the approved colors or layout in the same patch. | Not started |
+| 10 | Scheduled publishing | An approved draft can be set to become public at a chosen time. | Not started |
+| 11 | Full revision history | Editors can review more than the single previous published version. | Not started |
+| 12 | Search metadata | Public pages can store a title and description for search results. | Not started |
+| 13 | Accessibility of published content | Published text is checked for headings, labels, contrast, and plain-language reading. | Not started |
+| 14 | Backup and export | Public website content can be exported and restored separately from private records. | Not started |
+
+Milestone 1 keeps one previous published version so the last publication can be restored. A longer history is milestone 11. The pastor photo and slideshow are unchanged and are linked from Website Content.
 
 ### New roadmap — church profiles and team website
 

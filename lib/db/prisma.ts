@@ -42,6 +42,7 @@ const REQUIRED_DELEGATES = [
   "churchServiceAlert",
   "homepageSlideshowPhoto",
   "churchFamilyAlbum",
+  "homepageWelcome",
   "memberApprovedPickup",
   "childPickupCheckoutVerification",
 ] as const;

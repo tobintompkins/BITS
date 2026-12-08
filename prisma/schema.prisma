@@ -627,6 +627,7 @@ model Organization {
   updatedAt           DateTime @updatedAt
 
   homepagePhoto             HomepagePhoto?
+  homepageWelcome           HomepageWelcome?
   homepageSlideshowPhotos   HomepageSlideshowPhoto[]
   churchFamilyAlbums        ChurchFamilyAlbum[]
   churchPersonProfiles      ChurchPersonProfile[]
@@ -2914,6 +2915,32 @@ model ChurchTeamAssignment {
   @@unique([profileId, team])
   @@index([profileId])
   @@map("church_team_assignments")
+}
+
+model HomepageWelcome {
+  id                             String    @id @default(uuid()) @db.Uuid
+  organizationId                 String    @unique @db.Uuid
+  draftHeading                   String
+  draftWelcomeMessage            String
+  draftIntroduction              String
+  draftRevision                  Int       @default(1)
+  draftUpdatedAt                 DateTime  @default(now())
+  draftUpdatedByUserAccountId    String?   @db.Uuid
+  publishedHeading               String?
+  publishedWelcomeMessage        String?
+  publishedIntroduction          String?
+  publishedAt                    DateTime?
+  publishedByUserAccountId       String?   @db.Uuid
+  previousHeading                String?
+  previousWelcomeMessage         String?
+  previousIntroduction           String?
+  previousPublishedAt            DateTime?
+  previousPublishedByUserAccountId String? @db.Uuid
+  createdAt                      DateTime  @default(now())
+  updatedAt                      DateTime  @updatedAt
+  organization                   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("homepage_welcomes")
 }
 
 model ChurchFamilyAlbum {
