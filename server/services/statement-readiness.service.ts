@@ -8,6 +8,11 @@ import {
   statementYearDateRange,
 } from "@/lib/validation/statement-readiness";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
+import { sumMoneyAmounts } from "@/lib/money/decimal";
 
 export class StatementReadinessError extends Error {
   constructor(
@@ -72,22 +77,14 @@ export async function getStatementReadiness(
     offeringDate: { gte: start, lt: end },
   };
 
-  const [giving, givingDonors, statementGroups] = await Promise.all([
-    prisma.donation.aggregate({
+  const [officialGiftRows, statementGroups] = await Promise.all([
+    prisma.donation.findMany({
       where: officialWhere,
-      _count: { _all: true },
-      _sum: { totalAmount: true },
-    }),
-    prisma.donor.findMany({
-      where: {
-        organizationId: organization.id,
-        donations: { some: officialWhere },
-      },
       select: {
-        mailingAddressLine1: true,
-        city: true,
-        state: true,
-        postalCode: true,
+        id: true,
+        donorId: true,
+        totalAmount: true,
+        deductibleAmount: true,
       },
     }),
     prisma.contributionStatement.groupBy({
@@ -105,6 +102,31 @@ export async function getStatementReadiness(
       _count: { _all: true },
     }),
   ]);
+
+  const officialGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, officialGiftRows),
+  );
+  const givingDonorIds = [
+    ...new Set(
+      officialGifts
+        .map((gift) => gift.donorId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const givingDonors = givingDonorIds.length
+    ? await prisma.donor.findMany({
+        where: {
+          organizationId: organization.id,
+          id: { in: givingDonorIds },
+        },
+        select: {
+          mailingAddressLine1: true,
+          city: true,
+          state: true,
+          postalCode: true,
+        },
+      })
+    : [];
 
   const donorsMissingAddress = givingDonors.filter(
     (donor) => !hasUsableAddress(donor),
@@ -136,8 +158,10 @@ export async function getStatementReadiness(
       statementFooter: present(organization.statementFooterText),
     },
     giving: {
-      donationCount: giving._count._all,
-      donationTotal: giving._sum.totalAmount?.toString() ?? "0.00",
+      donationCount: officialGifts.length,
+      donationTotal: sumMoneyAmounts(
+        officialGifts.map((gift) => gift.totalAmount.toString()),
+      ),
       donorCount: givingDonors.length,
       donorsMissingAddress,
     },

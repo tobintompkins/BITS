@@ -15,6 +15,7 @@ type AllocationRow = {
 };
 
 type DonationRow = {
+  id?: string;
   organizationId: string;
   donorId: string;
   isTest: boolean;
@@ -347,8 +348,9 @@ vi.mock("@/lib/db/prisma", () => {
                 row.offeringDate >= where.offeringDate.gte &&
                 row.offeringDate < where.offeringDate.lt,
             )
-            .map((row) => ({
+            .map((row, index) => ({
               donorId: row.donorId,
+              id: row.id ?? `gift-${index + 1}`,
               offeringDate: row.offeringDate,
               totalAmount: row.totalAmount,
               deductibleAmount: row.deductibleAmount,

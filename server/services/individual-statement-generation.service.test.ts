@@ -298,6 +298,7 @@ vi.mock("@/lib/db/prisma", () => {
                 row.offeringDate < where.offeringDate.lt,
             )
             .map((row) => ({
+              id: row.id,
               offeringDate: row.offeringDate,
               totalAmount: row.totalAmount,
               deductibleAmount: row.deductibleAmount,

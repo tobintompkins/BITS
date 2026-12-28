@@ -185,6 +185,11 @@ export default async function MemberGivingHistoryPage({
                         TEST
                       </span>
                     ) : null}
+                    {gift.statusLabel ? (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">
+                        {gift.statusLabel}
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-2 text-sm text-[var(--bits-muted)]">
                     {gift.allocations.length

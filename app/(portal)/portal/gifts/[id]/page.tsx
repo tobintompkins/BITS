@@ -195,6 +195,15 @@ export default async function MemberGiftReceiptPage({
             record.
           </p>
         ) : null}
+        {receipt.gift.statusLabel ? (
+          <p
+            role="note"
+            className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold leading-6 text-amber-950"
+          >
+            {receipt.gift.statusLabel}. Official amounts on this receipt are net
+            of refunds and resolved disputes.
+          </p>
+        ) : null}
 
         <h3 className="mt-6 text-lg font-semibold text-[var(--bits-navy)]">
           Fund allocations

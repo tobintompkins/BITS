@@ -29,17 +29,17 @@ import {
   type ContributionReportView,
 } from "@/lib/validation/contribution-report";
 import { parseDateOnly } from "@/lib/validation/giving-household";
+import {
+  netGiftsAfterStripeAdjustments,
+} from "@/server/services/stripe-gift-netting.service";
 import { createAuditEvent } from "@/server/repositories/audit-event.repository";
 import {
   countContributionDonations,
   findContributionFilterTargets,
-  groupContributionAllocations,
   listContributionDonations,
   listContributionReportPickers,
   listHouseholdDonorIdsInRange,
   listHouseholdMembershipsForDonors,
-  sumContributionDonations,
-  sumMatchingFundAllocations,
   type ContributionReportQuery,
 } from "@/server/repositories/contribution-report.repository";
 
@@ -317,22 +317,21 @@ export async function getContributionReport(
         `This filter matches more than ${CONTRIBUTION_REPORT_MAX_ROWS} gifts. Narrow the offering-date range or other filters. The export was not truncated.`,
       );
     }
-    const [allRows, giftTotals, matchingFund, allocationGroups, pickers] =
-      await Promise.all([
-        listContributionDonations({ ...query, skip: 0, take: CONTRIBUTION_REPORT_MAX_ROWS }, tx),
-        sumContributionDonations(query, tx),
-        sumMatchingFundAllocations(query, tx),
-        filters.view === "offering-type"
-          ? groupContributionAllocations(query, tx)
-          : Promise.resolve([]),
-        listContributionReportPickers({
-          organizationId: access.organization.id,
-          donorQuery: filters.donorQuery,
-          householdQuery: filters.householdQuery,
-          offeringTypeQuery: filters.offeringTypeQuery,
-          batchQuery: filters.batchQuery,
-        }),
-      ]);
+    const [listedRows, pickers] = await Promise.all([
+      listContributionDonations({ ...query, skip: 0, take: CONTRIBUTION_REPORT_MAX_ROWS }, tx),
+      listContributionReportPickers({
+        organizationId: access.organization.id,
+        donorQuery: filters.donorQuery,
+        householdQuery: filters.householdQuery,
+        offeringTypeQuery: filters.offeringTypeQuery,
+        batchQuery: filters.batchQuery,
+      }),
+    ]);
+    const allRows = await netGiftsAfterStripeAdjustments(
+      access.organization.id,
+      listedRows,
+      tx,
+    );
 
     const donorIds = [
       ...new Set(
@@ -374,6 +373,8 @@ export async function getContributionReport(
       batchId: item.row.batchId,
       giftTotal: moneyText(item.row.totalAmount),
       deductibleAmount: moneyText(item.row.deductibleAmount),
+      originalGiftTotal: moneyText(item.row.originalTotalAmount),
+      statusLabel: item.row.statusLabel,
       matchingFundAllocation: matchingFundAmount(
         item.row.allocations,
         filters.offeringTypeId,
@@ -410,7 +411,7 @@ export async function getContributionReport(
         deductible: [],
         matching: [],
       };
-      current.count += 1;
+      if (!item.row.excludeFromOfficialTotals) current.count += 1;
       current.giftTotal.push(moneyText(item.row.totalAmount));
       current.deductible.push(moneyText(item.row.deductibleAmount));
       const match = matchingFundAmount(item.row.allocations, filters.offeringTypeId);
@@ -445,7 +446,7 @@ export async function getContributionReport(
         matching: [],
         review: item.attribution.bucket === "ambiguous",
       };
-      current.count += 1;
+      if (!item.row.excludeFromOfficialTotals) current.count += 1;
       current.giftTotal.push(moneyText(item.row.totalAmount));
       current.deductible.push(moneyText(item.row.deductibleAmount));
       const match = matchingFundAmount(item.row.allocations, filters.offeringTypeId);
@@ -453,14 +454,29 @@ export async function getContributionReport(
       householdGroups.set(key, current);
     }
 
-    const offeringTypes = await tx.offeringType.findMany({
-      where: {
-        organizationId: access.organization.id,
-        id: { in: allocationGroups.map((row) => row.offeringTypeId) },
-      },
-      select: { id: true, name: true, active: true },
-    });
-    const offeringTypeNames = new Map(offeringTypes.map((row) => [row.id, row]));
+    const offeringTypeTotals = new Map<
+      string,
+      { name: string; active: boolean; amounts: string[]; count: number }
+    >();
+    for (const item of scoped) {
+      for (const allocation of item.row.allocations) {
+        if (
+          filters.offeringTypeId &&
+          allocation.offeringTypeId !== filters.offeringTypeId
+        ) {
+          continue;
+        }
+        const current = offeringTypeTotals.get(allocation.offeringTypeId) ?? {
+          name: allocation.offeringType.name,
+          active: allocation.offeringType.active,
+          amounts: [],
+          count: 0,
+        };
+        current.amounts.push(moneyText(allocation.amount));
+        if (Number(allocation.amount) > 0) current.count += 1;
+        offeringTypeTotals.set(allocation.offeringTypeId, current);
+      }
+    }
 
     const scopedGiftTotal = sumMoneyAmounts(detailRows.map((row) => row.giftTotal));
     const scopedDeductible = sumMoneyAmounts(
@@ -473,6 +489,9 @@ export async function getContributionReport(
             .filter((value): value is string => Boolean(value)),
         )
       : null;
+    const officialGiftCount = scoped.filter(
+      (item) => !item.row.excludeFromOfficialTotals,
+    ).length;
 
     return {
       ...access,
@@ -480,18 +499,10 @@ export async function getContributionReport(
       pickers,
       overflowRejected: false,
       totals: {
-        giftCount: detailRows.length,
-        giftTotal: filters.householdId
-          ? scopedGiftTotal
-          : moneyText(giftTotals._sum.totalAmount),
-        deductibleAmount: filters.householdId
-          ? scopedDeductible
-          : moneyText(giftTotals._sum.deductibleAmount),
-        matchingFundAllocation: filters.householdId
-          ? scopedMatching
-          : matchingFund
-            ? moneyText(matchingFund._sum.amount)
-            : null,
+        giftCount: officialGiftCount,
+        giftTotal: scopedGiftTotal,
+        deductibleAmount: scopedDeductible,
+        matchingFundAllocation: scopedMatching,
         unfilteredCount: count,
       },
       detail: {
@@ -523,13 +534,13 @@ export async function getContributionReport(
           review: value.review,
         }))
         .sort((left, right) => left.label.localeCompare(right.label) || left.key.localeCompare(right.key)),
-      offeringTypes: allocationGroups
-        .map((row) => ({
-          id: row.offeringTypeId,
-          name: offeringTypeNames.get(row.offeringTypeId)?.name ?? row.offeringTypeId,
-          active: offeringTypeNames.get(row.offeringTypeId)?.active ?? false,
-          allocationTotal: moneyText(row._sum.amount),
-          allocationCount: row._count._all,
+      offeringTypes: [...offeringTypeTotals.entries()]
+        .map(([id, row]) => ({
+          id,
+          name: row.name,
+          active: row.active,
+          allocationTotal: sumMoneyAmounts(row.amounts),
+          allocationCount: row.count,
         }))
         .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id)),
       allDetailRows: detailRows,
@@ -552,6 +563,7 @@ function csvRowsForView(
         "Batch status",
         "Gift total",
         "Deductible amount",
+        "Status",
         ...(fund ? ["Matching fund allocation"] : []),
         "Fund breakdown",
       ],
@@ -563,6 +575,7 @@ function csvRowsForView(
         row.batchStatus,
         row.giftTotal,
         row.deductibleAmount,
+        row.statusLabel ?? "",
         ...(fund ? [row.matchingFundAllocation ?? "0.00"] : []),
         row.categoryBreakdown,
       ]),

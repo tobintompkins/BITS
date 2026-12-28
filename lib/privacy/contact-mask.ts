@@ -22,7 +22,9 @@ export function parseStripeGiftAttribution(note: string | null | undefined) {
   const donorEmail =
     note.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]?.toLowerCase() ??
     null;
-  const withoutPrefix = note.replace(/^Stripe sandbox test gift\s*/i, "");
+  const withoutPrefix = note
+    .replace(/^Stripe sandbox test gift\s*/i, "")
+    .replace(/^Stripe gift\s*/i, "");
   const namePart = withoutPrefix
     .split("·")
     .map((part) => part.trim())

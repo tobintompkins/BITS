@@ -86,7 +86,7 @@ vi.mock("@/lib/auth/giving-permissions", async () => {
 vi.mock("@/lib/db/prisma", () => ({
   prisma: {
     donation: {
-      aggregate: async ({
+      findMany: async ({
         where,
       }: {
         where: {
@@ -94,23 +94,21 @@ vi.mock("@/lib/db/prisma", () => ({
           isTest: boolean;
           offeringDate: { gte: Date; lt: Date };
         };
-      }) => {
-        const rows = store.donations.filter(
-          (row) =>
-            row.organizationId === where.organizationId &&
-            row.isTest === where.isTest &&
-            row.offeringDate >= where.offeringDate.gte &&
-            row.offeringDate < where.offeringDate.lt,
-        );
-        const total = rows.reduce(
-          (sum, row) => sum + Number(row.totalAmount),
-          0,
-        );
-        return {
-          _count: { _all: rows.length },
-          _sum: { totalAmount: { toString: () => total.toFixed(2) } },
-        };
-      },
+      }) =>
+        store.donations
+          .filter(
+            (row) =>
+              row.organizationId === where.organizationId &&
+              row.isTest === where.isTest &&
+              row.offeringDate >= where.offeringDate.gte &&
+              row.offeringDate < where.offeringDate.lt,
+          )
+          .map((row, index) => ({
+            id: `gift-${index + 1}`,
+            donorId: row.donorId,
+            totalAmount: row.totalAmount,
+            deductibleAmount: row.totalAmount,
+          })),
     },
     donor: {
       findMany: async ({
@@ -118,41 +116,21 @@ vi.mock("@/lib/db/prisma", () => ({
       }: {
         where: {
           organizationId: string;
-          donations: {
-            some: {
-              organizationId: string;
-              isTest: boolean;
-              offeringDate: { gte: Date; lt: Date };
-            };
-          };
+          id: { in: string[] };
         };
-      }) => {
-        const giftFilter = where.donations.some;
-        const givingDonorIds = new Set(
-          store.donations
-            .filter(
-              (row) =>
-                row.organizationId === giftFilter.organizationId &&
-                row.isTest === giftFilter.isTest &&
-                row.donorId &&
-                row.offeringDate >= giftFilter.offeringDate.gte &&
-                row.offeringDate < giftFilter.offeringDate.lt,
-            )
-            .map((row) => row.donorId),
-        );
-        return store.donors
+      }) =>
+        store.donors
           .filter(
             (donor) =>
               donor.organizationId === where.organizationId &&
-              givingDonorIds.has(donor.id),
+              where.id.in.includes(donor.id),
           )
           .map((donor) => ({
             mailingAddressLine1: donor.mailingAddressLine1,
             city: donor.city,
             state: donor.state,
             postalCode: donor.postalCode,
-          }));
-      },
+          })),
     },
     contributionStatement: {
       groupBy: async ({

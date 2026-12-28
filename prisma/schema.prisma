@@ -1,6 +1,6 @@
 // BITS Version 1 — complete relational schema.
 // See docs/bits-design-spec.md sections 8–10.
-// Phase 2 payment tables (PaymentTransaction, PaymentRefund) are reserved for a future migration.
+// Stripe refunds and disputes are stored in StripePaymentAdjustment, separate from Donation amounts.
 
 generator client {
   provider = "prisma-client"
@@ -103,6 +103,20 @@ enum StripeWebhookEventStatus {
   PROCESSED
   IGNORED
   FAILED
+}
+
+enum StripePaymentAdjustmentKind {
+  REFUND
+  DISPUTE
+}
+
+enum StripePaymentAdjustmentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  OPEN
+  WON
+  LOST
 }
 
 enum ChurchAnnouncementStatus {
@@ -681,6 +695,7 @@ model Organization {
   eventQrPasses             EventQrPass[]
   eventCheckInIdempotency   EventCheckInIdempotency[]
   stripeWebhookEvents       StripeWebhookEvent[]
+  stripePaymentAdjustments  StripePaymentAdjustment[]
   financialCorrectionRequests FinancialCorrectionRequest[]
   statementVoidRequests     StatementVoidRequest[]
   churchAnnouncements            ChurchAnnouncement[]
@@ -1088,6 +1103,7 @@ model Donation {
   batch        OfferingBatch?       @relation(fields: [batchId], references: [id], onDelete: SetNull)
   allocations  DonationAllocation[]
   createIdempotency LedgerCreateIdempotency[]
+  stripeAdjustments StripePaymentAdjustment[]
 
   @@index([organizationId])
   @@index([organizationId, offeringDate])
@@ -1097,6 +1113,7 @@ model Donation {
   @@index([organizationId, paymentMethod])
   @@index([organizationId, anonymous])
   @@index([organizationId, isTest])
+  @@index([organizationId, stripePaymentIntentId])
   @@map("donations")
 }
 
@@ -1161,6 +1178,31 @@ model StripeWebhookEvent {
   @@index([organizationId, eventType])
   @@index([organizationId, createdAt])
   @@map("stripe_webhook_events")
+}
+
+model StripePaymentAdjustment {
+  id                    String                         @id @default(uuid()) @db.Uuid
+  organizationId        String                         @db.Uuid
+  donationId            String                         @db.Uuid
+  kind                  StripePaymentAdjustmentKind
+  status                StripePaymentAdjustmentStatus
+  stripeObjectId        String                         @unique
+  stripePaymentIntentId String?
+  amountCents           Int
+  currency              String
+  livemode              Boolean
+  isTest                Boolean
+  createdAt             DateTime                       @default(now())
+  updatedAt             DateTime                       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  donation     Donation     @relation(fields: [donationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([donationId])
+  @@index([organizationId, kind, status])
+  @@index([organizationId, isTest])
+  @@map("stripe_payment_adjustments")
 }
 
 // ---------------------------------------------------------------------------

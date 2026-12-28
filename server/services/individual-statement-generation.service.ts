@@ -25,6 +25,10 @@ import {
 } from "@/lib/validation/statement-readiness";
 import { createAuditEvent } from "@/server/repositories/audit-event.repository";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
 
 /**
  * Generates one unpublished individual contribution statement from current
@@ -231,6 +235,7 @@ export async function generateIndividualContributionStatement(
     },
     orderBy: [{ offeringDate: "asc" }, { id: "asc" }],
     select: {
+      id: true,
       offeringDate: true,
       totalAmount: true,
       deductibleAmount: true,
@@ -254,8 +259,18 @@ export async function generateIndividualContributionStatement(
     );
   }
 
+  const officialGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, gifts),
+  );
+  if (officialGifts.length === 0) {
+    throw new IndividualStatementGenerationError(
+      "INVALID_REQUEST",
+      "This donor has no official gifts in the selected year.",
+    );
+  }
+
   const lines = groupPreviewLines(
-    gifts.flatMap((gift) =>
+    officialGifts.flatMap((gift) =>
       previewLinesForGift({
         offeringDate: gift.offeringDate,
         totalAmount: gift.totalAmount,
@@ -268,7 +283,7 @@ export async function generateIndividualContributionStatement(
     ),
   );
   const deductibleTotal = sumMoneyAmounts(
-    gifts.map((gift) => gift.deductibleAmount.toString()),
+    officialGifts.map((gift) => gift.deductibleAmount.toString()),
   );
   const einMissing = !present(organization.ein);
   const generatedAt = now;

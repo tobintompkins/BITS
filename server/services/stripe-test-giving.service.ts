@@ -2,7 +2,12 @@ import { findPublicOrganization } from "@/server/repositories/public-organizatio
 import type { Prisma } from "@/app/generated/prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
-import { getStripeTestSecret } from "@/lib/stripe/test-mode";
+import {
+  expectedStripeLivemode,
+  getStripeSecret,
+  stripeCheckoutEnvironment,
+  stripeCheckoutSessionIdPattern,
+} from "@/lib/stripe/test-mode";
 import {
   isAllowedRecordedStripeDonationFund,
   isAllowedStripeDonationAmountCents,
@@ -12,6 +17,8 @@ import { findPrimaryOrganization } from "@/server/repositories/organization.repo
 
 export const STRIPE_TEST_CHECKOUT_SESSION_ID =
   /^cs_test_[A-Za-z0-9_]+$/;
+export const STRIPE_LIVE_CHECKOUT_SESSION_ID =
+  /^cs_live_[A-Za-z0-9_]+$/;
 
 export type StripeCheckoutSessionInput = {
   id: string;
@@ -31,14 +38,17 @@ export type StripeCheckoutSessionInput = {
 export type StripeTestCheckoutValidationError =
   | "INVALID_SESSION_ID"
   | "LIVE_MODE_REJECTED"
+  | "TEST_MODE_REJECTED"
   | "UNPAID_SESSION"
   | "MISSING_TEST_ENVIRONMENT"
+  | "MISSING_CHECKOUT_ENVIRONMENT"
   | "INVALID_AMOUNT"
   | "INVALID_CURRENCY"
   | "INVALID_FUND";
 
 export type NormalizedStripeTestCheckout = {
   id: string;
+  livemode: boolean;
   created: number;
   amountTotalCents: number;
   currency: "usd";
@@ -71,23 +81,38 @@ function paymentIntentId(
   return null;
 }
 
-export function validateStripeTestCheckoutSession(
+export function validateStripeCheckoutSession(
   session: StripeCheckoutSessionInput,
   options?: { eventLivemode?: boolean },
 ):
   | { ok: true; checkout: NormalizedStripeTestCheckout }
   | { ok: false; errorCode: StripeTestCheckoutValidationError } {
-  if (!STRIPE_TEST_CHECKOUT_SESSION_ID.test(session.id)) {
+  const expectLive = expectedStripeLivemode();
+  if (!stripeCheckoutSessionIdPattern().test(session.id)) {
     return { ok: false, errorCode: "INVALID_SESSION_ID" };
   }
-  if (session.livemode === true || options?.eventLivemode === true) {
+  const sessionLive = session.livemode === true || options?.eventLivemode === true;
+  if (!expectLive && sessionLive) {
     return { ok: false, errorCode: "LIVE_MODE_REJECTED" };
+  }
+  if (expectLive && (session.livemode === false || options?.eventLivemode === false)) {
+    return { ok: false, errorCode: "TEST_MODE_REJECTED" };
+  }
+  if (expectLive && session.livemode !== true && options?.eventLivemode !== true) {
+    return { ok: false, errorCode: "TEST_MODE_REJECTED" };
   }
   if (session.payment_status !== "paid") {
     return { ok: false, errorCode: "UNPAID_SESSION" };
   }
-  if (session.metadata?.environment !== "BITS_TEST") {
-    return { ok: false, errorCode: "MISSING_TEST_ENVIRONMENT" };
+  const expectedEnvironment = stripeCheckoutEnvironment();
+  if (session.metadata?.environment !== expectedEnvironment) {
+    return {
+      ok: false,
+      errorCode:
+        expectedEnvironment === "BITS_TEST"
+          ? "MISSING_TEST_ENVIRONMENT"
+          : "MISSING_CHECKOUT_ENVIRONMENT",
+    };
   }
   if (
     typeof session.amount_total !== "number" ||
@@ -98,7 +123,7 @@ export function validateStripeTestCheckoutSession(
   if ((session.currency ?? "").toLowerCase() !== "usd") {
     return { ok: false, errorCode: "INVALID_CURRENCY" };
   }
-  const fund = session.metadata.fund?.trim() ?? "";
+  const fund = session.metadata?.fund?.trim() ?? "";
   if (!isAllowedRecordedStripeDonationFund(fund)) {
     return { ok: false, errorCode: "INVALID_FUND" };
   }
@@ -107,6 +132,7 @@ export function validateStripeTestCheckoutSession(
     ok: true,
     checkout: {
       id: session.id,
+      livemode: expectLive,
       created: session.created,
       amountTotalCents: session.amount_total,
       currency: "usd",
@@ -115,9 +141,16 @@ export function validateStripeTestCheckoutSession(
       email: session.customer_details?.email?.trim().toLowerCase() ?? null,
       donorName: session.metadata?.donor_name?.trim() || null,
       fund,
-      metadata: session.metadata,
+      metadata: session.metadata ?? {},
     },
   };
+}
+
+export function validateStripeTestCheckoutSession(
+  session: StripeCheckoutSessionInput,
+  options?: { eventLivemode?: boolean },
+) {
+  return validateStripeCheckoutSession(session, options);
 }
 
 const UUID_PATTERN =
@@ -298,7 +331,7 @@ async function assertCheckoutAttributionForOrganization(
   }
 }
 
-export async function persistStripeTestDonation(
+export async function persistStripeDonation(
   checkout: NormalizedStripeTestCheckout,
   organizationId: string,
   db: DonationWriter = prisma,
@@ -367,9 +400,9 @@ export async function persistStripeTestDonation(
         isTaxDeductible: true,
         stripeCheckoutSessionId: checkout.id,
         stripePaymentIntentId: checkout.paymentIntentId,
-        isTest: true,
+        isTest: !checkout.livemode,
         note: [
-          "Stripe sandbox test gift",
+          checkout.livemode ? "Stripe gift" : "Stripe sandbox test gift",
           checkout.donorName,
           checkout.email,
           reviewNote,
@@ -402,12 +435,12 @@ export async function persistStripeTestDonation(
   }
 }
 
-export async function recordStripeTestCheckout(sessionId: string, context: "public" | "portal" = "portal") {
-  if (!STRIPE_TEST_CHECKOUT_SESSION_ID.test(sessionId)) {
-    throw new Error("Invalid Stripe test checkout reference.");
+export async function recordStripeCheckout(sessionId: string, context: "public" | "portal" = "portal") {
+  if (!stripeCheckoutSessionIdPattern().test(sessionId)) {
+    throw new Error("Invalid Stripe checkout reference.");
   }
-  const secret = getStripeTestSecret();
-  if (!secret) throw new Error("Stripe test mode is not configured.");
+  const secret = getStripeSecret();
+  if (!secret) throw new Error("Stripe checkout is not configured.");
 
   const response = await fetch(
     `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
@@ -423,15 +456,15 @@ export async function recordStripeTestCheckout(sessionId: string, context: "publ
     throw new Error("Unable to verify Stripe checkout.");
   }
 
-  const validated = validateStripeTestCheckoutSession(session);
+  const validated = validateStripeCheckoutSession(session);
   if (!validated.ok) {
-    throw new Error("This Stripe test checkout is not confirmed as paid.");
+    throw new Error("This Stripe checkout is not confirmed as paid.");
   }
 
   const organization = context === "public" ? await findPublicOrganization() : await findPrimaryOrganization();
   if (!organization) throw new Error("Church organization not found.");
 
-  const recorded = await persistStripeTestDonation(
+  const recorded = await persistStripeDonation(
     validated.checkout,
     organization.id,
   );
@@ -446,4 +479,19 @@ export async function recordStripeTestCheckout(sessionId: string, context: "publ
     },
     alreadyRecorded: recorded.alreadyRecorded,
   };
+}
+
+export async function recordStripeTestCheckout(
+  sessionId: string,
+  context: "public" | "portal" = "portal",
+) {
+  return recordStripeCheckout(sessionId, context);
+}
+
+export async function persistStripeTestDonation(
+  checkout: NormalizedStripeTestCheckout,
+  organizationId: string,
+  db: DonationWriter = prisma,
+) {
+  return persistStripeDonation(checkout, organizationId, db);
 }

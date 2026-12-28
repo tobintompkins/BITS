@@ -24,6 +24,19 @@ describe("Stripe test checkout body", () => {
     expect(decoded).not.toContain("metadata[bits_donor_id]");
     expect(decoded).not.toContain("metadata[donor_name]");
     expect(decoded).toContain("metadata[environment]=BITS_TEST");
+    expect(
+      decodeURIComponent(
+        buildStripeTestCheckoutBody({
+          amountCents: 2500,
+          fund: "Tithes",
+          receiptEmail: "guest@example.com",
+          attributionId: "00000000-0000-4000-8000-00000000e001",
+          successUrl: "https://example.test/give/success?session_id={CHECKOUT_SESSION_ID}",
+          cancelUrl: "https://example.test/give?cancelled=1",
+          description: "Gift",
+        }).toString(),
+      ),
+    ).toContain("metadata[environment]=BITS_TEST");
     expect(hashCheckoutBinding("same")).toBe(hashCheckoutBinding("same"));
     expect(hashCheckoutBinding("same")).not.toBe("same");
   });

@@ -1,8 +1,9 @@
 # Stripe Webhook Signature Verification
 
-BITS accepts Stripe sandbox webhooks at `/api/stripe/webhook`. This endpoint is
+BITS accepts Stripe webhooks at `/api/stripe/webhook`. This endpoint is
 called by Stripe, not by a signed-in member. Clerk authentication is not
-required. Live payments are not enabled.
+required. Live payments stay disabled unless `BITS_STRIPE_MODE=live`,
+`BITS_STRIPE_ALLOW_LIVE=1`, and a matching `sk_live_` secret are all set.
 
 ## Raw-body signature verification
 
@@ -26,26 +27,39 @@ values, `whsec_...`, and obvious placeholders are rejected.
 - **Dashboard endpoint:** a Stripe Dashboard destination has its own different
   `whsec_` secret. Do not mix the two.
 
-`STRIPE_SECRET_KEY` remains test-only (`sk_test_`). Do not put live keys in this
-application.
+`STRIPE_SECRET_KEY` must match the configured mode: `sk_test_` in sandbox and
+`sk_live_` in live mode. Mixed credentials fail closed.
 
-## Supported event type
+## Supported event types
 
-This increment processes only `checkout.session.completed`.
+This increment processes:
+
+- `checkout.session.completed` for paid gifts
+- `refund.created` and `refund.updated`
+- `charge.refunded` when the charge includes refund objects
+- `charge.dispute.created`, `charge.dispute.updated`, and `charge.dispute.closed`
 
 Other correctly signed event types are stored as `IGNORED` and return HTTP 200.
-Refunds, disputes, and failed payments are not processed here.
+Failed, expired, and unpaid payments are ignored and never create a donation.
+
+Refunds and disputes do not change the original `Donation` amount. They are
+stored in `StripePaymentAdjustment`, matched by `stripePaymentIntentId`, and
+applied as net amounts in official reports and statements. Duplicate Stripe
+event IDs and refund/dispute object IDs cannot create a second financial
+adjustment. If the matching donation is not recorded yet, or the adjustment
+table is missing, the webhook fails so Stripe can retry.
 
 A completed session is recorded only when all of these are true:
 
 - `payment_status` is `paid`
-- `metadata.environment` is `BITS_TEST`
-- the event and Checkout Session are test-mode (`livemode` false, `cs_test_…`)
+- `metadata.environment` matches the configured mode (`BITS_TEST` or `BITS_LIVE`)
+- the event and Checkout Session match the configured mode
 - `amount_total` is a positive integer number of cents within the giving limits
 - currency is USD
 - `metadata.fund` is one of the allowed giving funds
 
-Live-mode events are ignored and never create a donation.
+A live event on a sandbox deployment is ignored. A sandbox event on a live
+deployment is ignored.
 
 ## Duplicate and concurrency protection
 
@@ -88,9 +102,10 @@ BITS stores only:
 - full Stripe objects
 - sensitive exception text
 
-Test donations keep `isTest: true` and stay excluded from official giving
-totals and tax statements. An unmatched email stays unmatched for later staff
-review. Donor matching is limited to the current organization.
+Sandbox donations keep `isTest: true` and stay excluded from official giving
+totals and tax statements. Live donations are stored with `isTest: false`.
+An unmatched email stays unmatched for later staff review. Donor matching is
+limited to the current organization.
 
 ## How to rotate the webhook secret
 
@@ -108,7 +123,7 @@ Before live giving:
 
 - complete Stripe live-mode review and use live secrets only in a dedicated
   production environment
-- add refund, dispute, and failed-payment handling
+- confirm refund and dispute webhook events are enabled on the Dashboard endpoint
 - add staff review for unmatched online gifts
 - confirm webhook endpoints, secret rotation, and monitoring
 - keep official totals and statements on non-test donations only

@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { isStripeTestModeConfigured } from "@/lib/stripe/test-mode";
+import {
+  stripeCheckoutButtonLabel,
+  stripeCheckoutCancelledCopy,
+  stripeCheckoutPausedCopy,
+  stripeGivingBanner,
+} from "@/lib/stripe/giving-copy";
+import { isStripeCheckoutConfigured } from "@/lib/stripe/test-mode";
 import {
   MEMBER_STRIPE_GIVING_NOTICE,
   MEMBER_STRIPE_GIVING_SECURITY_COPY,
@@ -63,13 +69,12 @@ export default async function MemberGivePage({
     );
   }
 
-  const configured = isStripeTestModeConfigured();
+  const configured = isStripeCheckoutConfigured();
+  const banner = stripeGivingBanner();
   const message =
     params.error ??
     params.setup ??
-    (params.cancelled
-      ? "Test checkout was cancelled. No payment was made."
-      : null);
+    (params.cancelled ? stripeCheckoutCancelledCopy() : null);
 
   return (
     <div className="space-y-6">
@@ -95,11 +100,8 @@ export default async function MemberGivePage({
 
       <section className="rounded-2xl border border-[var(--bits-border)] bg-white p-5 shadow-sm sm:p-8">
         <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
-          <strong>Stripe sandbox test mode</strong>
-          <p className="mt-1">
-            This page is for testing only. No real donation will be charged or
-            deposited.
-          </p>
+          <strong>{banner.title}</strong>
+          <p className="mt-1">{banner.body}</p>
         </div>
 
         {message ? (
@@ -117,9 +119,7 @@ export default async function MemberGivePage({
               Checkout setup is paused
             </h2>
             <p className="mt-2 text-sm leading-6 text-[var(--bits-muted)]">
-              The giving form is ready, but a complete Stripe sandbox secret
-              key has not been saved. The rest of BITS continues to work
-              normally.
+              {stripeCheckoutPausedCopy()}
             </p>
           </div>
         ) : null}
@@ -189,7 +189,7 @@ export default async function MemberGivePage({
             disabled={!configured || portal.funds.length === 0}
             className={`rounded-xl bg-[var(--bits-navy)] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45 sm:col-span-2 ${focusClass}`}
           >
-            Continue to Stripe Test Checkout
+            {stripeCheckoutButtonLabel()}
           </button>
         </form>
 

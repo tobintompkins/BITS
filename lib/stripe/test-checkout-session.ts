@@ -15,7 +15,7 @@ export function hashCheckoutBinding(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export function buildStripeTestCheckoutBody(input: {
+export function buildStripeCheckoutBody(input: {
   amountCents: number;
   fund: string;
   receiptEmail: string;
@@ -23,6 +23,7 @@ export function buildStripeTestCheckoutBody(input: {
   successUrl: string;
   cancelUrl: string;
   description: string;
+  environment: "BITS_TEST" | "BITS_LIVE";
 }) {
   return new URLSearchParams({
     mode: "payment",
@@ -33,10 +34,16 @@ export function buildStripeTestCheckoutBody(input: {
     "line_items[0][price_data][unit_amount]": String(input.amountCents),
     "line_items[0][price_data][product_data][name]": input.fund,
     "line_items[0][price_data][product_data][description]": input.description,
-    "metadata[environment]": "BITS_TEST",
+    "metadata[environment]": input.environment,
     "metadata[fund]": input.fund,
     "metadata[bits_attribution_id]": input.attributionId,
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
   });
+}
+
+export function buildStripeTestCheckoutBody(
+  input: Omit<Parameters<typeof buildStripeCheckoutBody>[0], "environment">,
+) {
+  return buildStripeCheckoutBody({ ...input, environment: "BITS_TEST" });
 }

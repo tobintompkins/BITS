@@ -79,7 +79,7 @@ vi.mock("@/lib/auth/giving-permissions", async () => {
 vi.mock("@/lib/db/prisma", () => ({
   prisma: {
     donation: {
-      groupBy: async ({
+      findMany: async ({
         where,
       }: {
         where: {
@@ -88,28 +88,22 @@ vi.mock("@/lib/db/prisma", () => ({
           donorId: { not: null };
           offeringDate: { gte: Date; lt: Date };
         };
-      }) => {
-        const rows = store.donations.filter(
-          (row) =>
-            row.organizationId === where.organizationId &&
-            row.isTest === where.isTest &&
-            row.donorId != null &&
-            row.offeringDate >= where.offeringDate.gte &&
-            row.offeringDate < where.offeringDate.lt,
-        );
-        const grouped = new Map<string, { count: number; total: number }>();
-        for (const row of rows) {
-          const current = grouped.get(row.donorId!) ?? { count: 0, total: 0 };
-          current.count += 1;
-          current.total += Number(row.totalAmount);
-          grouped.set(row.donorId!, current);
-        }
-        return [...grouped.entries()].map(([donorId, value]) => ({
-          donorId,
-          _count: { _all: value.count },
-          _sum: { totalAmount: { toString: () => value.total.toFixed(2) } },
-        }));
-      },
+      }) =>
+        store.donations
+          .filter(
+            (row) =>
+              row.organizationId === where.organizationId &&
+              row.isTest === where.isTest &&
+              row.donorId != null &&
+              row.offeringDate >= where.offeringDate.gte &&
+              row.offeringDate < where.offeringDate.lt,
+          )
+          .map((row, index) => ({
+            id: `gift-${index + 1}`,
+            donorId: row.donorId,
+            totalAmount: row.totalAmount,
+            deductibleAmount: row.totalAmount,
+          })),
     },
     donor: {
       findMany: async ({

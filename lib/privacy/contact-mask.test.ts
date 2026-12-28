@@ -28,5 +28,11 @@ describe("contact masking", () => {
       donorName: "Test Donor",
       donorEmail: "donor@example.com",
     });
+    expect(
+      parseStripeGiftAttribution("Stripe gift · Live Donor · live@example.com"),
+    ).toEqual({
+      donorName: "Live Donor",
+      donorEmail: "live@example.com",
+    });
   });
 });

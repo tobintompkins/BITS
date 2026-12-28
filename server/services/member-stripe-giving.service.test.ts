@@ -71,8 +71,19 @@ vi.mock("@/server/repositories/organization.repository", () => ({
   findMemberPortalOrganization: mocks.findPrimaryOrganization,
 }));
 
-vi.mock("@/lib/stripe/test-mode", () => ({
-  getStripeTestSecret: mocks.getStripeTestSecret,
+vi.mock("@/lib/stripe/test-mode", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/stripe/test-mode")>(
+    "@/lib/stripe/test-mode",
+  );
+  return {
+    ...actual,
+    getStripeTestSecret: mocks.getStripeTestSecret,
+    getStripeSecret: mocks.getStripeTestSecret,
+  };
+});
+
+vi.mock("@/lib/stripe/giving-copy", () => ({
+  stripeGivingIsLive: () => false,
 }));
 
 vi.mock("@/lib/db/prisma", () => ({

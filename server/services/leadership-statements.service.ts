@@ -1,23 +1,26 @@
 import { prisma } from "@/lib/db/prisma";
 import { requireStatementViewAccess } from "@/lib/auth/giving-permissions";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
+import { sumMoneyAmounts } from "@/lib/money/decimal";
 
 export async function getLeadershipStatementsDashboard() {
   const organization = await findPrimaryOrganization();
   if (!organization) throw new Error("Church organization not found.");
   const access = await requireStatementViewAccess(organization.id);
 
-  const [allGiving, testGiving, unmatchedOnline, unmatchedTest, unmatchedLive, onlineGifts, statements] =
+  const [officialGiftRows, testGiftRows, unmatchedOnline, unmatchedTest, unmatchedLive, onlineGifts, statements] =
     await Promise.all([
-      prisma.donation.aggregate({
+      prisma.donation.findMany({
         where: { organizationId: organization.id, isTest: false },
-        _sum: { totalAmount: true },
-        _count: { _all: true },
+        select: { id: true, totalAmount: true, deductibleAmount: true },
       }),
-      prisma.donation.aggregate({
+      prisma.donation.findMany({
         where: { organizationId: organization.id, isTest: true },
-        _sum: { totalAmount: true },
-        _count: { _all: true },
+        select: { id: true, totalAmount: true, deductibleAmount: true },
       }),
       prisma.donation.count({
         where: {
@@ -53,6 +56,7 @@ export async function getLeadershipStatementsDashboard() {
           id: true,
           offeringDate: true,
           totalAmount: true,
+          deductibleAmount: true,
           paymentMethod: true,
           isTest: true,
           stripePaymentIntentId: true,
@@ -87,22 +91,39 @@ export async function getLeadershipStatementsDashboard() {
       }),
     ]);
 
+  const officialGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, officialGiftRows),
+  );
+  const nettedTestGifts = await netGiftsAfterStripeAdjustments(
+    organization.id,
+    testGiftRows,
+  );
+  const nettedOnlineGifts = await netGiftsAfterStripeAdjustments(
+    organization.id,
+    onlineGifts,
+  );
+
   return {
     organizationName: organization.displayName ?? organization.name,
     access,
     totals: {
-      recordedGiftCount: allGiving._count._all,
-      recordedAmount: allGiving._sum.totalAmount?.toString() ?? "0",
-      testGiftCount: testGiving._count._all,
-      testAmount: testGiving._sum.totalAmount?.toString() ?? "0",
+      recordedGiftCount: officialGifts.length,
+      recordedAmount: sumMoneyAmounts(
+        officialGifts.map((gift) => gift.totalAmount.toString()),
+      ),
+      testGiftCount: nettedTestGifts.length,
+      testAmount: sumMoneyAmounts(
+        nettedTestGifts.map((gift) => gift.totalAmount.toString()),
+      ),
       unmatchedOnline,
       unmatchedTest,
       unmatchedLive,
       statementCount: statements.length,
     },
-    onlineGifts: onlineGifts.map((gift) => ({
+    onlineGifts: nettedOnlineGifts.map((gift) => ({
       ...gift,
       totalAmount: gift.totalAmount.toString(),
+      statusLabel: gift.statusLabel,
       allocations: gift.allocations.map((allocation) => ({
         amount: allocation.amount.toString(),
         fund: allocation.offeringType.name,

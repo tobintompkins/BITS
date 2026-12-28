@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { getConfiguredStripeMode } from "@/lib/stripe/test-mode";
 import { checkoutAppOrigin } from "@/lib/validation/member-stripe-giving";
 import { createMemberStripeCheckout } from "@/server/services/member-stripe-giving.service";
 
@@ -53,14 +54,18 @@ export async function POST(request: Request) {
     return returnToPortalGive(
       request,
       "setup",
-      "Stripe sandbox checkout is not configured yet.",
+      getConfiguredStripeMode() === "live"
+        ? "Stripe checkout is not configured yet."
+        : "Stripe sandbox checkout is not configured yet.",
     );
   }
   if (result.status === "STRIPE_ERROR") {
     return returnToPortalGive(
       request,
       "error",
-      "Stripe could not start test checkout.",
+      getConfiguredStripeMode() === "live"
+        ? "Stripe could not start checkout."
+        : "Stripe could not start test checkout.",
     );
   }
 

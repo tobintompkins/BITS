@@ -1,13 +1,21 @@
 import Stripe from "stripe";
 
-import { getStripeTestSecret, getStripeWebhookSecret } from "@/lib/stripe/test-mode";
+import {
+  expectedStripeLivemode,
+  getStripeSecret,
+  getStripeWebhookSecret,
+} from "@/lib/stripe/test-mode";
 
 /**
- * Official Stripe SDK verification. The API key is unused for constructEvent
- * and remains test-only so this helper cannot talk to live Stripe.
+ * Official Stripe SDK verification. The API key is unused for constructEvent.
+ * A dummy key matching the configured mode is used only when checkout is not
+ * configured, so signature checks cannot silently switch modes.
  */
 export function createStripeSdk() {
-  return new Stripe(getStripeTestSecret() ?? "sk_test_unused_for_webhook_verification");
+  const fallback = expectedStripeLivemode()
+    ? "sk_live_unused_for_webhook_verification"
+    : "sk_test_unused_for_webhook_verification";
+  return new Stripe(getStripeSecret() ?? fallback);
 }
 
 export function verifyStripeWebhookSignature(rawBody: string, signature: string) {

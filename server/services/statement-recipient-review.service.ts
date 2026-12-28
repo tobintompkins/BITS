@@ -9,6 +9,11 @@ import { prisma } from "@/lib/db/prisma";
 import { parseStatementRecipientReviewQuery } from "@/lib/validation/statement-recipient-review";
 import { statementYearDateRange } from "@/lib/validation/statement-readiness";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
+import { sumMoneyAmounts } from "@/lib/money/decimal";
 
 export class StatementRecipientReviewError extends Error {
   constructor(
@@ -98,23 +103,32 @@ export async function getStatementRecipientReview(
     offeringDate: { gte: start, lt: end },
   };
 
-  const grouped = await prisma.donation.groupBy({
-    by: ["donorId"],
+  const officialGiftRows = await prisma.donation.findMany({
     where: officialWhere,
-    _count: { _all: true },
-    _sum: { totalAmount: true },
+    select: {
+      id: true,
+      donorId: true,
+      totalAmount: true,
+      deductibleAmount: true,
+    },
   });
-  const totalsByDonor = new Map(
-    grouped
-      .filter((row) => row.donorId)
-      .map((row) => [
-        row.donorId as string,
-        {
-          giftCount: row._count._all,
-          officialTotal: row._sum.totalAmount?.toString() ?? "0.00",
-        },
-      ]),
+  const officialGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, officialGiftRows),
   );
+  const totalsByDonor = new Map<
+    string,
+    { giftCount: number; amounts: string[] }
+  >();
+  for (const gift of officialGifts) {
+    if (!gift.donorId) continue;
+    const current = totalsByDonor.get(gift.donorId) ?? {
+      giftCount: 0,
+      amounts: [],
+    };
+    current.giftCount += 1;
+    current.amounts.push(gift.totalAmount.toString());
+    totalsByDonor.set(gift.donorId, current);
+  }
   const donorIds = [...totalsByDonor.keys()];
 
   const donors = donorIds.length
@@ -138,14 +152,14 @@ export async function getStatementRecipientReview(
     .map((donor) => {
       const totals = totalsByDonor.get(donor.id) ?? {
         giftCount: 0,
-        officialTotal: "0.00",
+        amounts: [] as string[],
       };
       return {
         id: donor.id,
         displayName: `${donor.firstName} ${donor.lastName}`.trim(),
         email: donor.email,
         mailingAddressComplete: hasUsableAddress(donor),
-        officialTotal: totals.officialTotal,
+        officialTotal: sumMoneyAmounts(totals.amounts),
         giftCount: totals.giftCount,
       };
     })

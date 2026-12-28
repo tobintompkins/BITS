@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   findPrimaryOrganization: vi.fn(),
@@ -53,7 +53,22 @@ function paidCheckout() {
   };
 }
 
+const originalMode = process.env.BITS_STRIPE_MODE;
+const originalAllowLive = process.env.BITS_STRIPE_ALLOW_LIVE;
+const originalSecret = process.env.STRIPE_SECRET_KEY;
+
+afterEach(() => {
+  process.env.BITS_STRIPE_MODE = originalMode;
+  process.env.BITS_STRIPE_ALLOW_LIVE = originalAllowLive;
+  process.env.STRIPE_SECRET_KEY = originalSecret;
+});
+
 describe("validateStripeTestCheckoutSession", () => {
+  beforeEach(() => {
+    process.env.BITS_STRIPE_MODE = "test";
+    delete process.env.BITS_STRIPE_ALLOW_LIVE;
+  });
+
   it("rejects unpaid, non-USD, zero, live, and non-test sessions", () => {
     expect(
       validateStripeTestCheckoutSession({
@@ -86,10 +101,29 @@ describe("validateStripeTestCheckoutSession", () => {
       }),
     ).toEqual({ ok: false, errorCode: "MISSING_TEST_ENVIRONMENT" });
   });
+
+  it("accepts a paid live session only in live mode", () => {
+    process.env.BITS_STRIPE_MODE = "live";
+    process.env.BITS_STRIPE_ALLOW_LIVE = "1";
+    process.env.STRIPE_SECRET_KEY = "sk_live_12345678901234567890";
+    expect(
+      validateStripeTestCheckoutSession({
+        ...paidCheckout(),
+        id: "cs_live_abc123",
+        livemode: true,
+        metadata: { environment: "BITS_LIVE", fund: "Tithes" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateStripeTestCheckoutSession(paidCheckout()),
+    ).toEqual({ ok: false, errorCode: "INVALID_SESSION_ID" });
+  });
 });
 
 describe("persistStripeTestDonation", () => {
   beforeEach(() => {
+    process.env.BITS_STRIPE_MODE = "test";
+    delete process.env.BITS_STRIPE_ALLOW_LIVE;
     vi.clearAllMocks();
     mocks.offeringTypeFindFirst.mockResolvedValue(null);
     mocks.offeringTypeCreate.mockResolvedValue({
@@ -241,6 +275,38 @@ describe("persistStripeTestDonation", () => {
     mocks.offeringTypeFindFirst.mockResolvedValue(null);
     await expect(isStripeFundBlockedForNewCheckout(ORG_ID, "Tithes")).resolves.toBe(
       false,
+    );
+  });
+
+  it("records a live Stripe gift as a real donation", async () => {
+    process.env.BITS_STRIPE_MODE = "live";
+    process.env.BITS_STRIPE_ALLOW_LIVE = "1";
+    process.env.STRIPE_SECRET_KEY = "sk_live_12345678901234567890";
+    mocks.donationCreate.mockResolvedValue({
+      id: "don-live-1",
+      organizationId: ORG_ID,
+      stripeCheckoutSessionId: "cs_live_abc123",
+      isTest: false,
+      allocations: [],
+    });
+    const validated = validateStripeTestCheckoutSession({
+      ...paidCheckout(),
+      id: "cs_live_abc123",
+      livemode: true,
+      payment_intent: "pi_live_1",
+      metadata: { environment: "BITS_LIVE", fund: "Tithes" },
+    });
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+
+    const recorded = await persistStripeTestDonation(validated.checkout, ORG_ID);
+    expect(recorded.donation.isTest).toBe(false);
+    expect(mocks.donationCreate.mock.calls[0]?.[0].data).toMatchObject({
+      isTest: false,
+      stripeCheckoutSessionId: "cs_live_abc123",
+    });
+    expect(mocks.donationCreate.mock.calls[0]?.[0].data.note).toContain(
+      "Stripe gift",
     );
   });
 });

@@ -1,7 +1,13 @@
 import Link from "next/link";
 
 import { DisplayOptions } from "@/components/accessibility/display-options";
-import { isStripeTestModeConfigured } from "@/lib/stripe/test-mode";
+import {
+  stripeCheckoutButtonLabel,
+  stripeCheckoutCancelledCopy,
+  stripeCheckoutPausedCopy,
+  stripeGivingBanner,
+} from "@/lib/stripe/giving-copy";
+import { isStripeCheckoutConfigured } from "@/lib/stripe/test-mode";
 import { stripeDonationFundOptions } from "@/lib/validation/stripe-donation";
 import { findPublicOrganization } from "@/server/repositories/public-organization.repository";
 import { advertisedStripeFunds } from "@/server/services/stripe-test-giving.service";
@@ -16,7 +22,8 @@ export default async function GivePage({
   }>;
 }) {
   const params = await searchParams;
-  const configured = isStripeTestModeConfigured();
+  const configured = isStripeCheckoutConfigured();
+  const banner = stripeGivingBanner();
   const organization = await findPublicOrganization().catch(() => null);
   const funds = organization
     ? await advertisedStripeFunds(organization.id, stripeDonationFundOptions)
@@ -24,7 +31,7 @@ export default async function GivePage({
   const message =
     params.error ??
     params.setup ??
-    (params.cancelled ? "Test checkout was cancelled. No payment was made." : null);
+    (params.cancelled ? stripeCheckoutCancelledCopy() : null);
 
   return (
     <main className="min-h-screen bg-[var(--bits-page)]">
@@ -48,12 +55,8 @@ export default async function GivePage({
       <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6">
         <section className="rounded-2xl border border-[var(--bits-border)] bg-white p-6 shadow-sm sm:p-8">
           <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
-            <strong>Stripe sandbox test mode</strong>
-            <p className="mt-1">
-              This page is for testing only. No real donation will be charged
-              or deposited. A guest gift is not connected to an earlier donor
-              record, and a Stripe receipt does not add it to an account.
-            </p>
+            <strong>{banner.title}</strong>
+            <p className="mt-1">{banner.body}</p>
           </div>
 
           {message ? (
@@ -71,9 +74,7 @@ export default async function GivePage({
                 Checkout setup is paused
               </h2>
               <p className="mt-2 text-sm leading-6 text-[var(--bits-muted)]">
-                The giving form is ready, but a complete Stripe sandbox secret
-                key has not been saved. The rest of BITS continues to work
-                normally.
+                {stripeCheckoutPausedCopy()}
               </p>
             </div>
           ) : null}
@@ -130,7 +131,7 @@ export default async function GivePage({
               )}
             </label>
             <label className="space-y-1 text-sm">
-              <span className="font-medium">Test amount</span>
+              <span className="font-medium">Amount</span>
               <div className="flex rounded-lg border border-[var(--bits-border)] focus-within:ring-2 focus-within:ring-[var(--bits-gold)]">
                 <span className="px-3 py-2 text-[var(--bits-muted)]">$</span>
                 <input name="amount" inputMode="decimal" required placeholder="25.00" className="min-w-0 flex-1 rounded-r-lg px-2 py-2 outline-none" />
@@ -141,7 +142,7 @@ export default async function GivePage({
               disabled={!configured || funds.length === 0}
               className="rounded-xl bg-[var(--bits-navy)] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45 sm:col-span-2"
             >
-              Continue to Stripe Test Checkout
+              {stripeCheckoutButtonLabel()}
             </button>
           </form>
 

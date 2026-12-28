@@ -190,20 +190,24 @@ vi.mock("@/lib/db/prisma", () => {
           take,
         }: {
           where: Record<string, unknown>;
-          skip: number;
-          take: number;
+          skip?: number;
+          take?: number;
           select: Record<string, unknown>;
         }) => {
           store.lastGiftWhere = where;
-          return store.donations
+          const matched = store.donations
             .filter((row) => matchesGiftWhere(row, where))
             .sort((left, right) => {
               const byDate =
                 right.offeringDate.getTime() - left.offeringDate.getTime();
               if (byDate !== 0) return byDate;
               return right.id.localeCompare(left.id);
-            })
-            .slice(skip, skip + take)
+            });
+          const paged =
+            typeof skip === "number" && typeof take === "number"
+              ? matched.slice(skip, skip + take)
+              : matched;
+          return paged
             .map((row) => ({
               id: row.id,
               offeringDate: row.offeringDate,
@@ -556,6 +560,7 @@ describe("member giving history", () => {
       totalAmount: "25.00",
       deductibleAmount: "25.00",
       isTest: true,
+      statusLabel: null,
       allocations: [{ fund: "Tithe", amount: "25.00" }],
     });
     expect(result.gifts[1]?.allocations).toEqual([

@@ -4,11 +4,16 @@ import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/db/prisma";
 import {
-  buildStripeTestCheckoutBody,
+  buildStripeCheckoutBody,
   hashCheckoutBinding,
   isStripeHostedCheckoutUrl,
 } from "@/lib/stripe/test-checkout-session";
-import { getStripeTestSecret } from "@/lib/stripe/test-mode";
+import { stripeGivingIsLive } from "@/lib/stripe/giving-copy";
+import {
+  getConfiguredStripeMode,
+  getStripeSecret,
+  stripeCheckoutEnvironment,
+} from "@/lib/stripe/test-mode";
 import {
   checkoutAppOrigin,
   isAllowedCheckoutRequestOrigin,
@@ -54,12 +59,14 @@ export async function POST(request: Request) {
     return new NextResponse("Invalid request origin.", { status: 403 });
   }
 
-  const secret = getStripeTestSecret();
+  const secret = getStripeSecret();
   if (!secret) {
     return returnToGive(
       request,
       "setup",
-      "Stripe sandbox checkout is not configured yet.",
+      getConfiguredStripeMode() === "live"
+        ? "Stripe checkout is not configured yet."
+        : "Stripe sandbox checkout is not configured yet.",
     );
   }
 
@@ -116,12 +123,16 @@ export async function POST(request: Request) {
     select: { id: true },
   });
 
-  const parameters = buildStripeTestCheckoutBody({
+  const live = stripeGivingIsLive();
+  const parameters = buildStripeCheckoutBody({
     amountCents: parsed.data.amount,
     fund: parsed.data.fund,
     receiptEmail: parsed.data.email,
     attributionId: attribution.id,
-    description: "Test gift to First UPC of Saco",
+    description: live
+      ? "Gift to First UPC of Saco"
+      : "Test gift to First UPC of Saco",
+    environment: stripeCheckoutEnvironment(),
     successUrl: `${checkoutAppOrigin(request)}/give/success?session_id={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${checkoutAppOrigin(request)}/give?cancelled=1`,
   });
@@ -150,7 +161,9 @@ export async function POST(request: Request) {
     return returnToGive(
       request,
       "error",
-      "Stripe could not start test checkout.",
+      live
+        ? "Stripe could not start checkout."
+        : "Stripe could not start test checkout.",
     );
   }
   if (stripeResult.id) {

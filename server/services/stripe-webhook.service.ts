@@ -1,15 +1,29 @@
 import type Stripe from "stripe";
 
 import { prisma } from "@/lib/db/prisma";
+import {
+  expectedStripeLivemode,
+  isLiveStripeRuntimeReady,
+} from "@/lib/stripe/test-mode";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
 import {
-  persistStripeTestDonation,
+  persistStripeDonation,
   StripeCheckoutOwnershipError,
-  validateStripeTestCheckoutSession,
+  validateStripeCheckoutSession,
   type StripeCheckoutSessionInput,
 } from "@/server/services/stripe-test-giving.service";
+import {
+  persistStripeAdjustmentEvent,
+  STRIPE_ADJUSTMENT_EVENT_TYPES,
+  StripePaymentAdjustmentError,
+} from "@/server/services/stripe-payment-adjustment.service";
 
 const SUPPORTED_EVENT_TYPE = "checkout.session.completed";
+const FAILED_PAYMENT_EVENT_TYPES = new Set([
+  "checkout.session.async_payment_failed",
+  "checkout.session.expired",
+  "payment_intent.payment_failed",
+]);
 
 export type StripeWebhookProcessResult = {
   httpStatus: number;
@@ -150,18 +164,53 @@ export async function processVerifiedStripeWebhookEvent(
   }
 
   try {
-    if (event.type !== SUPPORTED_EVENT_TYPE) {
+    if (FAILED_PAYMENT_EVENT_TYPES.has(event.type)) {
+      await markWebhookEvent(event.id, "IGNORED", "FAILED_PAYMENT");
+      return { httpStatus: 200, received: true };
+    }
+
+    const isCheckout = event.type === SUPPORTED_EVENT_TYPE;
+    const isAdjustment = STRIPE_ADJUSTMENT_EVENT_TYPES.has(event.type);
+    if (!isCheckout && !isAdjustment) {
       await markWebhookEvent(event.id, "IGNORED", "UNSUPPORTED_EVENT");
       return { httpStatus: 200, received: true };
     }
 
-    if (event.livemode) {
+    if (event.livemode !== expectedStripeLivemode()) {
+      await markWebhookEvent(
+        event.id,
+        "IGNORED",
+        event.livemode ? "LIVE_MODE_REJECTED" : "TEST_MODE_REJECTED",
+      );
+      return { httpStatus: 200, received: true };
+    }
+
+    if (event.livemode && !isLiveStripeRuntimeReady()) {
       await markWebhookEvent(event.id, "IGNORED", "LIVE_MODE_REJECTED");
       return { httpStatus: 200, received: true };
     }
 
+    if (isAdjustment) {
+      await prisma.$transaction(async (tx) => {
+        const recorded = await persistStripeAdjustmentEvent(
+          event,
+          organization.id,
+          tx,
+        );
+        await tx.stripeWebhookEvent.update({
+          where: { stripeEventId: event.id },
+          data: {
+            status: recorded.ignored ? "IGNORED" : "PROCESSED",
+            processedAt: new Date(),
+            lastErrorCode: recorded.ignored ?? null,
+          },
+        });
+      });
+      return { httpStatus: 200, received: true };
+    }
+
     const session = event.data.object as StripeCheckoutSessionInput;
-    const validated = validateStripeTestCheckoutSession(session, {
+    const validated = validateStripeCheckoutSession(session, {
       eventLivemode: event.livemode,
     });
     if (!validated.ok) {
@@ -170,7 +219,7 @@ export async function processVerifiedStripeWebhookEvent(
     }
 
     await prisma.$transaction(async (tx) => {
-      await persistStripeTestDonation(
+      await persistStripeDonation(
         validated.checkout,
         organization.id,
         tx,
@@ -199,8 +248,32 @@ export async function processVerifiedStripeWebhookEvent(
       }
       return { httpStatus: 200, received: true };
     }
+    const failureCode =
+      error instanceof StripePaymentAdjustmentError
+        ? error.code
+        : "DONATION_PERSISTENCE_FAILED";
+    const retryableAdjustment =
+      error instanceof StripePaymentAdjustmentError &&
+      (error.code === "DONATION_NOT_FOUND" ||
+        error.code === "ADJUSTMENT_TABLE_MISSING" ||
+        error.code === "CHARGE_REFUNDS_MISSING");
+    if (
+      error instanceof StripePaymentAdjustmentError &&
+      !retryableAdjustment
+    ) {
+      try {
+        await markWebhookEvent(event.id, "IGNORED", error.code);
+      } catch {
+        return {
+          httpStatus: 500,
+          received: false,
+          errorCode: "WEBHOOK_CLAIM_FAILED",
+        };
+      }
+      return { httpStatus: 200, received: true };
+    }
     try {
-      await markWebhookEvent(event.id, "FAILED", "DONATION_PERSISTENCE_FAILED");
+      await markWebhookEvent(event.id, "FAILED", failureCode);
     } catch {
       // Status write failed; Stripe should retry because we return 500.
     }
@@ -210,7 +283,7 @@ export async function processVerifiedStripeWebhookEvent(
     return {
       httpStatus: 500,
       received: false,
-      errorCode: "DONATION_PERSISTENCE_FAILED",
+      errorCode: failureCode,
     };
   }
 }

@@ -3,11 +3,15 @@ import { randomUUID } from "node:crypto";
 import { getOrCreateUserAccount } from "@/lib/auth/user-account";
 import { prisma } from "@/lib/db/prisma";
 import {
-  buildStripeTestCheckoutBody,
+  buildStripeCheckoutBody,
   hashCheckoutBinding,
   isStripeHostedCheckoutUrl,
 } from "@/lib/stripe/test-checkout-session";
-import { getStripeTestSecret } from "@/lib/stripe/test-mode";
+import { stripeGivingIsLive } from "@/lib/stripe/giving-copy";
+import {
+  getStripeSecret,
+  stripeCheckoutEnvironment,
+} from "@/lib/stripe/test-mode";
 import {
   checkoutAppOrigin,
   isAllowedCheckoutRequestOrigin,
@@ -137,7 +141,7 @@ export async function createMemberStripeCheckout(
     };
   }
 
-  const secret = getStripeTestSecret();
+  const secret = getStripeSecret();
   if (!secret) return { status: "NOT_CONFIGURED" };
 
   if (
@@ -169,17 +173,19 @@ export async function createMemberStripeCheckout(
     },
     select: { id: true },
   });
+  const live = stripeGivingIsLive();
   const metadata = {
-    environment: "BITS_TEST",
+    environment: stripeCheckoutEnvironment(),
     fund: parsed.data.fund,
     bits_attribution_id: attribution.id,
   };
-  const parameters = buildStripeTestCheckoutBody({
+  const parameters = buildStripeCheckoutBody({
     amountCents: parsed.data.amount,
     fund: parsed.data.fund,
     receiptEmail: receiptEmail ?? "",
     attributionId: attribution.id,
-    description: "Member test gift through BITS",
+    description: live ? "Member gift through BITS" : "Member test gift through BITS",
+    environment: stripeCheckoutEnvironment(),
     successUrl: `${appOrigin}/portal/give/success?session_id={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${appOrigin}/portal/give?cancelled=1`,
   });
@@ -207,7 +213,9 @@ export async function createMemberStripeCheckout(
   ) {
     return {
       status: "STRIPE_ERROR",
-      message: "Stripe could not start test checkout.",
+      message: live
+        ? "Stripe could not start checkout."
+        : "Stripe could not start test checkout.",
     };
   }
 

@@ -215,8 +215,8 @@ export default async function Home() {
           })}
         </div>
         <p className="mt-6 text-center text-sm text-[var(--bits-muted)]">
-          Guest service forms and secure online giving will be connected in the
-          next small development patches.
+          Guests can send a prayer request or give online from this site.
+          Sign in for member and leadership access.
         </p>
       </section>
 

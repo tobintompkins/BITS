@@ -29,6 +29,10 @@ import {
 } from "@/lib/validation/statement-readiness";
 import { createAuditEvent } from "@/server/repositories/audit-event.repository";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
 
 /**
  * Generates one unpublished household contribution statement from current
@@ -277,6 +281,7 @@ export async function generateHouseholdContributionStatement(
           },
           orderBy: [{ offeringDate: "asc" }, { id: "asc" }],
           select: {
+            id: true,
             donorId: true,
             offeringDate: true,
             totalAmount: true,
@@ -302,13 +307,18 @@ export async function generateHouseholdContributionStatement(
     membershipsByDonor.set(membership.donor.id, list);
   }
 
-  const includedGifts = gifts.filter((gift) => {
-    if (!gift.donorId) return false;
-    const rows = membershipsByDonor.get(gift.donorId) ?? [];
-    return rows.some((membership) =>
-      householdMembershipCoversOfferingDate(membership, gift.offeringDate),
-    );
-  });
+  const includedGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(
+      organization.id,
+      gifts.filter((gift) => {
+        if (!gift.donorId) return false;
+        const rows = membershipsByDonor.get(gift.donorId) ?? [];
+        return rows.some((membership) =>
+          householdMembershipCoversOfferingDate(membership, gift.offeringDate),
+        );
+      }),
+    ),
+  );
   if (includedGifts.length === 0) {
     throw new HouseholdStatementGenerationError(
       "INVALID_REQUEST",

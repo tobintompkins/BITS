@@ -122,7 +122,7 @@ export default async function StatementsPage() {
                       {formatMoney(gift.totalAmount)}
                     </td>
                     <td className="px-3 py-3">
-                      {gift.donor ? "Matched" : "Needs review"}
+                      {gift.statusLabel ?? (gift.donor ? "Matched" : "Needs review")}
                     </td>
                     <td className="px-3 py-3">
                       <span className={gift.isTest ? "rounded-full bg-sky-100 px-2 py-1 text-xs font-bold text-sky-800" : ""}>

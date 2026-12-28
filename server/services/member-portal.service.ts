@@ -4,6 +4,10 @@ import { isDatabaseUnavailableError } from "@/lib/db/database-unavailable";
 import { prisma } from "@/lib/db/prisma";
 import { findMemberPortalOrganization } from "@/server/repositories/organization.repository";
 import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
+import {
   findAuthorizedHouseholdIdsForStatementRecipient,
   portalPublishedStatementAccessWhere,
 } from "@/server/services/member-portal-statement-pdf.service";
@@ -102,16 +106,19 @@ async function loadMemberPortalDashboard() {
 
   const now = new Date();
   const yearStart = new Date(now.getFullYear(), 0, 1);
-  const [yearGiving, recentGifts, statements] = await Promise.all([
-    prisma.donation.aggregate({
+  const [yearGiftRows, recentGiftRows, statements] = await Promise.all([
+    prisma.donation.findMany({
       where: {
         organizationId: organization.id,
         donorId: donor.id,
         offeringDate: { gte: yearStart, lte: now },
         isTest: false,
       },
-      _sum: { totalAmount: true, deductibleAmount: true },
-      _count: { _all: true },
+      select: {
+        id: true,
+        totalAmount: true,
+        deductibleAmount: true,
+      },
     }),
     prisma.donation.findMany({
       where: {
@@ -124,6 +131,7 @@ async function loadMemberPortalDashboard() {
         id: true,
         offeringDate: true,
         totalAmount: true,
+        deductibleAmount: true,
         paymentMethod: true,
         isTest: true,
       },
@@ -146,6 +154,14 @@ async function loadMemberPortalDashboard() {
     }),
   ]);
 
+  const yearGiving = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, yearGiftRows),
+  );
+  const recentGifts = await netGiftsAfterStripeAdjustments(
+    organization.id,
+    recentGiftRows,
+  );
+
   return {
     status: "READY" as const,
     organizationName: organization.displayName ?? organization.name,
@@ -153,13 +169,18 @@ async function loadMemberPortalDashboard() {
     donor,
     year: now.getFullYear(),
     yearGiving: {
-      giftCount: yearGiving._count._all,
-      totalAmount: yearGiving._sum.totalAmount?.toString() ?? "0",
-      deductibleAmount: yearGiving._sum.deductibleAmount?.toString() ?? "0",
+      giftCount: yearGiving.length,
+      totalAmount: yearGiving
+        .reduce((sum, gift) => sum + Number(gift.totalAmount), 0)
+        .toFixed(2),
+      deductibleAmount: yearGiving
+        .reduce((sum, gift) => sum + Number(gift.deductibleAmount), 0)
+        .toFixed(2),
     },
     recentGifts: recentGifts.map((gift) => ({
       ...gift,
       totalAmount: gift.totalAmount.toString(),
+      statusLabel: gift.statusLabel,
     })),
     statements: statements.map((statement) => ({
       ...statement,
@@ -256,7 +277,13 @@ export async function getMemberPortalStatements(requestedYear?: number) {
     }),
   ]);
 
-  const officialGifts = gifts.filter((gift) => !gift.isTest);
+  const nettedGifts = await netGiftsAfterStripeAdjustments(
+    organization.id,
+    gifts,
+  );
+  const officialGifts = officialGiftsOnly(
+    nettedGifts.filter((gift) => !gift.isTest),
+  );
   const fundTotals = new Map<string, number>();
   for (const gift of officialGifts) {
     for (const allocation of gift.allocations) {
@@ -301,10 +328,11 @@ export async function getMemberPortalStatements(requestedYear?: number) {
       generatedAt: statement.generatedAt,
       hasPdf: Boolean(statement.pdfStorageKey),
     })),
-    gifts: gifts.map((gift) => ({
+    gifts: nettedGifts.map((gift) => ({
       ...gift,
       totalAmount: gift.totalAmount.toString(),
       deductibleAmount: gift.deductibleAmount.toString(),
+      statusLabel: gift.statusLabel,
       allocations: gift.allocations.map((allocation) => ({
         amount: allocation.amount.toString(),
         fund: allocation.offeringType.name,

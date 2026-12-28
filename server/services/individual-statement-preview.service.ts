@@ -17,6 +17,10 @@ import {
   statementYearDateRange,
 } from "@/lib/validation/statement-readiness";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
 
 export { previewLinesForGift } from "@/lib/statements/preview-lines";
 
@@ -141,6 +145,7 @@ export async function getIndividualStatementPreview(
       },
       orderBy: [{ offeringDate: "asc" }, { id: "asc" }],
       select: {
+        id: true,
         offeringDate: true,
         totalAmount: true,
         deductibleAmount: true,
@@ -176,7 +181,10 @@ export async function getIndividualStatementPreview(
     }),
   ]);
 
-  const ungroupedLines = gifts.flatMap((gift) =>
+  const officialGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, gifts),
+  );
+  const ungroupedLines = officialGifts.flatMap((gift) =>
     previewLinesForGift({
       offeringDate: gift.offeringDate,
       totalAmount: gift.totalAmount,
@@ -217,9 +225,9 @@ export async function getIndividualStatementPreview(
       einPresent: present(organization.ein),
       statementFooterText: organization.statementFooterText,
     },
-    giftCount: gifts.length,
+    giftCount: officialGifts.length,
     deductibleTotal: sumMoneyAmounts(
-      gifts.map((gift) => gift.deductibleAmount.toString()),
+      officialGifts.map((gift) => gift.deductibleAmount.toString()),
     ),
     lines,
     canManageStatements: access.canManageStatements,

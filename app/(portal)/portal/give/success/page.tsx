@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { recordStripeTestCheckout } from "@/server/services/stripe-test-giving.service";
+import { recordStripeCheckout } from "@/server/services/stripe-test-giving.service";
 
 function formatMoney(cents: number) {
   return new Intl.NumberFormat("en-US", {
@@ -19,19 +19,21 @@ export default async function MemberGiveSuccessPage({
 }) {
   const { session_id: sessionId } = await searchParams;
   let receipt:
-    | Awaited<ReturnType<typeof recordStripeTestCheckout>>
+    | Awaited<ReturnType<typeof recordStripeCheckout>>
     | null = null;
   let error: string | null = null;
 
   try {
     if (!sessionId) throw new Error("Stripe checkout reference is missing.");
-    receipt = await recordStripeTestCheckout(sessionId);
+    receipt = await recordStripeCheckout(sessionId);
   } catch (caught) {
     error =
       caught instanceof Error
         ? caught.message
-        : "Unable to verify this Stripe test checkout.";
+        : "Unable to verify this Stripe checkout.";
   }
+
+  const isTest = receipt?.donation.isTest !== false;
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
@@ -40,10 +42,16 @@ export default async function MemberGiveSuccessPage({
           {error ? "!" : "✓"}
         </div>
         <p className="mt-4 text-center text-sm font-bold uppercase tracking-[0.18em] text-[var(--bits-gold-dark)]">
-          Stripe Sandbox · Member Gift
+          {isTest ? "Stripe Sandbox · Member Gift" : "Member Gift"}
         </p>
         <h1 className="mt-2 text-center text-2xl font-semibold text-[var(--bits-navy)]">
-          {error ? "Test receipt unavailable" : "Test gift recorded"}
+          {error
+            ? isTest
+              ? "Test receipt unavailable"
+              : "Receipt unavailable"
+            : isTest
+              ? "Test gift recorded"
+              : "Gift recorded"}
         </h1>
 
         {error || !receipt ? (
@@ -57,7 +65,7 @@ export default async function MemberGiveSuccessPage({
           <>
             <dl className="mt-6 divide-y divide-[var(--bits-border)] rounded-xl border border-[var(--bits-border)] px-4 text-sm">
               <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--bits-muted)]">Test amount</dt>
+                <dt className="text-[var(--bits-muted)]">{isTest ? "Test amount" : "Amount"}</dt>
                 <dd className="font-semibold">
                   {formatMoney(receipt.session.amount_total ?? 0)}
                 </dd>
@@ -70,12 +78,15 @@ export default async function MemberGiveSuccessPage({
               </div>
               <div className="flex justify-between gap-4 py-3">
                 <dt className="text-[var(--bits-muted)]">Status</dt>
-                <dd className="font-medium text-emerald-700">Test paid</dd>
+                <dd className="font-medium text-emerald-700">
+                  {isTest ? "Test paid" : "Paid"}
+                </dd>
               </div>
             </dl>
             <p className="mt-4 rounded-xl bg-sky-50 p-3 text-xs leading-5 text-sky-900">
-              This is sandbox test data. No real money moved. The gift should
-              appear in My Giving History when it is connected to your record.
+              {isTest
+                ? "This is sandbox test data. No real money moved. The gift should appear in My Giving History when it is connected to your record."
+                : "This gift should appear in My Giving History when it is connected to your record. Official totals include live donations and exclude sandbox test gifts."}
             </p>
           </>
         )}

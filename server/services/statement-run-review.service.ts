@@ -12,6 +12,11 @@ import {
   statementYearDateRange,
 } from "@/lib/validation/statement-readiness";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
+import { sumMoneyAmounts } from "@/lib/money/decimal";
 
 export class StatementRunReviewError extends Error {
   constructor(
@@ -92,22 +97,18 @@ export async function getStatementRunReview(
     isTest: false,
     offeringDate: { gte: start, lt: end },
   };
-  const individualWhere = {
-    ...officialWhere,
-    donorId: { not: null },
-  };
-
-  const [giving, individualGrouped, memberships, statementGroups] =
+  const [officialGiftRows, memberships, statementGroups] =
     await Promise.all([
-      prisma.donation.aggregate({
+      prisma.donation.findMany({
         where: officialWhere,
-        _count: { _all: true },
-        _sum: { totalAmount: true },
-      }),
-      prisma.donation.groupBy({
-        by: ["donorId"],
-        where: individualWhere,
-        _count: { _all: true },
+        select: {
+          id: true,
+          donorId: true,
+          anonymous: true,
+          offeringDate: true,
+          totalAmount: true,
+          deductibleAmount: true,
+        },
       }),
       prisma.householdMembership.findMany({
         where: {
@@ -145,9 +146,16 @@ export async function getStatementRunReview(
       }),
     ]);
 
-  const individualDonorIds = individualGrouped
-    .map((row) => row.donorId)
-    .filter((id): id is string => Boolean(id));
+  const officialGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, officialGiftRows),
+  );
+  const individualDonorIds = [
+    ...new Set(
+      officialGifts
+        .map((gift) => gift.donorId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
   const individualDonors = individualDonorIds.length
     ? await prisma.donor.findMany({
         where: {
@@ -181,14 +189,23 @@ export async function getStatementRunReview(
             donorId: { in: [...membershipsByDonor.keys()] },
             offeringDate: { gte: start, lt: end },
           },
-          select: { donorId: true, offeringDate: true },
+          select: {
+            id: true,
+            donorId: true,
+            offeringDate: true,
+            totalAmount: true,
+            deductibleAmount: true,
+          },
         });
+  const officialHouseholdGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, householdGifts),
+  );
 
   const householdsWithGiving = new Map<
     string,
     { mailingAddressComplete: boolean }
   >();
-  for (const gift of householdGifts) {
+  for (const gift of officialHouseholdGifts) {
     if (!gift.donorId) continue;
     const rows = membershipsByDonor.get(gift.donorId) ?? [];
     for (const membership of rows) {
@@ -227,8 +244,10 @@ export async function getStatementRunReview(
       statementFooter: present(organization.statementFooterText),
     },
     giving: {
-      donationCount: giving._count._all,
-      donationTotal: giving._sum.totalAmount?.toString() ?? "0.00",
+      donationCount: officialGifts.length,
+      donationTotal: sumMoneyAmounts(
+        officialGifts.map((gift) => gift.totalAmount.toString()),
+      ),
     },
     individual: {
       recipientCount: individualDonors.length,

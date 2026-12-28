@@ -12,6 +12,10 @@ import {
   statementYearDateRange,
 } from "@/lib/validation/statement-readiness";
 import { findMemberPortalOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
 
 const fundIdSchema = z.string().uuid();
 
@@ -101,11 +105,22 @@ export async function getMemberGivingHistory(
         }),
   };
 
-  const [official, test, totalCount] = await Promise.all([
-    prisma.donation.aggregate({
+  const [officialRows, testRows, test, totalCount] = await Promise.all([
+    prisma.donation.findMany({
       where: { ...giftWhere, isTest: false },
-      _sum: { totalAmount: true, deductibleAmount: true },
-      _count: { _all: true },
+      select: {
+        id: true,
+        totalAmount: true,
+        deductibleAmount: true,
+      },
+    }),
+    prisma.donation.findMany({
+      where: { ...giftWhere, isTest: true },
+      select: {
+        id: true,
+        totalAmount: true,
+        deductibleAmount: true,
+      },
     }),
     prisma.donation.aggregate({
       where: { ...giftWhere, isTest: true },
@@ -114,6 +129,13 @@ export async function getMemberGivingHistory(
     }),
     prisma.donation.count({ where: giftWhere }),
   ]);
+  const officialGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(organization.id, officialRows),
+  );
+  const nettedTestGifts = await netGiftsAfterStripeAdjustments(
+    organization.id,
+    testRows,
+  );
 
   const pageCount = Math.max(
     1,
@@ -145,6 +167,10 @@ export async function getMemberGivingHistory(
     },
   });
 
+  const nettedRows = await netGiftsAfterStripeAdjustments(
+    organization.id,
+    rows,
+  );
   const testCount = test._count._all;
   return {
     status: "READY" as const,
@@ -157,23 +183,36 @@ export async function getMemberGivingHistory(
     pageCount,
     totalCount,
     official: {
-      giftCount: official._count._all,
-      totalAmount: moneyTotal(official._sum.totalAmount),
-      deductibleAmount: moneyTotal(official._sum.deductibleAmount),
+      giftCount: officialGifts.length,
+      totalAmount: moneyTotal(
+        officialGifts.reduce((sum, gift) => sum + Number(gift.totalAmount), 0),
+      ),
+      deductibleAmount: moneyTotal(
+        officialGifts.reduce(
+          (sum, gift) => sum + Number(gift.deductibleAmount),
+          0,
+        ),
+      ),
     },
     test:
       testCount > 0
         ? {
             giftCount: testCount,
-            totalAmount: moneyTotal(test._sum.totalAmount),
+            totalAmount: moneyTotal(
+              nettedTestGifts.reduce(
+                (sum, gift) => sum + Number(gift.totalAmount),
+                0,
+              ),
+            ),
           }
         : null,
-    gifts: rows.map((gift) => ({
+    gifts: nettedRows.map((gift) => ({
       id: gift.id,
       offeringDate: gift.offeringDate,
       totalAmount: gift.totalAmount.toString(),
       deductibleAmount: gift.deductibleAmount.toString(),
       isTest: gift.isTest,
+      statusLabel: gift.statusLabel,
       allocations: gift.allocations.map((allocation) => ({
         fund: allocation.offeringType.name,
         amount: allocation.amount.toString(),

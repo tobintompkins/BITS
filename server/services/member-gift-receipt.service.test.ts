@@ -344,6 +344,8 @@ describe("member gift receipt", () => {
       isTest: false,
       totalAmount: "100.00",
       deductibleAmount: "90.00",
+      originalTotalAmount: "100.00",
+      statusLabel: null,
       allocations: [
         { fund: "Tithe", amount: "60.00" },
         { fund: "Missions", amount: "40.00" },
@@ -386,6 +388,8 @@ describe("member gift receipt", () => {
       "isTest",
       "totalAmount",
       "deductibleAmount",
+      "originalTotalAmount",
+      "statusLabel",
       "allocations",
     ]);
   });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 
 type WebhookRow = {
@@ -29,7 +29,7 @@ const store = vi.hoisted(() => ({
 
 const mocks = vi.hoisted(() => ({
   findPrimaryOrganization: vi.fn(),
-  persistStripeTestDonation: vi.fn(),
+  persistStripeDonation: vi.fn(),
 }));
 
 vi.mock("@/server/repositories/organization.repository", () => ({
@@ -42,7 +42,8 @@ vi.mock("@/server/services/stripe-test-giving.service", async () => {
   >("@/server/services/stripe-test-giving.service");
   return {
     ...actual,
-    persistStripeTestDonation: mocks.persistStripeTestDonation,
+    persistStripeDonation: mocks.persistStripeDonation,
+    persistStripeTestDonation: mocks.persistStripeDonation,
   };
 });
 
@@ -125,6 +126,18 @@ vi.mock("@/lib/db/prisma", () => ({
             return row;
           },
         },
+        donation: {
+          findFirst: async () => ({
+            id: "don-refund-1",
+            organizationId: ORG_ID,
+            isTest: true,
+            stripePaymentIntentId: "pi_test_1",
+          }),
+        },
+        stripePaymentAdjustment: {
+          findUnique: async () => null,
+          upsert: async ({ create }: { create: Record<string, unknown> }) => create,
+        },
       });
     }),
   },
@@ -164,14 +177,26 @@ function checkoutEvent(overrides: Partial<Stripe.Event> = {}): Stripe.Event {
   } as Stripe.Event;
 }
 
+const originalMode = process.env.BITS_STRIPE_MODE;
+const originalAllowLive = process.env.BITS_STRIPE_ALLOW_LIVE;
+const originalSecret = process.env.STRIPE_SECRET_KEY;
+
+afterEach(() => {
+  process.env.BITS_STRIPE_MODE = originalMode;
+  process.env.BITS_STRIPE_ALLOW_LIVE = originalAllowLive;
+  process.env.STRIPE_SECRET_KEY = originalSecret;
+});
+
 describe("Stripe webhook processing", () => {
   beforeEach(() => {
+    process.env.BITS_STRIPE_MODE = "test";
+    delete process.env.BITS_STRIPE_ALLOW_LIVE;
     store.events.clear();
     store.donations.clear();
     store.persistShouldFail = false;
     vi.clearAllMocks();
     mocks.findPrimaryOrganization.mockResolvedValue({ id: ORG_ID });
-    mocks.persistStripeTestDonation.mockImplementation(async (checkout: { id: string }) => {
+    mocks.persistStripeDonation.mockImplementation(async (checkout: { id: string }) => {
       if (store.persistShouldFail) {
         throw new Error("persist failed");
       }
@@ -198,7 +223,7 @@ describe("Stripe webhook processing", () => {
     const again = await processVerifiedStripeWebhookEvent(checkoutEvent());
     expect(again).toEqual({ httpStatus: 200, received: true });
     expect(store.donations.size).toBe(1);
-    expect(mocks.persistStripeTestDonation).toHaveBeenCalledTimes(1);
+    expect(mocks.persistStripeDonation).toHaveBeenCalledTimes(1);
   });
 
   it("creates one donation for sequential duplicate deliveries", async () => {
@@ -234,6 +259,65 @@ describe("Stripe webhook processing", () => {
     expect(store.donations.size).toBe(1);
     expect(store.events.get("evt_test_1")?.status).toBe("PROCESSED");
     expect(store.events.get("evt_test_1")?.attemptCount).toBe(2);
+  });
+
+  it("ignores failed and expired payment events without recording a donation", async () => {
+    const result = await processVerifiedStripeWebhookEvent(
+      checkoutEvent({ id: "evt_failed", type: "payment_intent.payment_failed" }),
+    );
+    expect(result).toEqual({ httpStatus: 200, received: true });
+    expect(store.events.get("evt_failed")?.status).toBe("IGNORED");
+    expect(store.events.get("evt_failed")?.lastErrorCode).toBe("FAILED_PAYMENT");
+    expect(store.donations.size).toBe(0);
+  });
+
+  it("records a verified live checkout only when live mode is fully configured", async () => {
+    process.env.BITS_STRIPE_MODE = "live";
+    process.env.BITS_STRIPE_ALLOW_LIVE = "1";
+    process.env.STRIPE_SECRET_KEY = "sk_live_12345678901234567890";
+    mocks.persistStripeDonation.mockImplementation(async (checkout: { id: string }) => {
+      const donation = { id: "don-live-1", isTest: false };
+      store.donations.set(checkout.id, donation);
+      return { donation, alreadyRecorded: false };
+    });
+
+    const liveEvent = checkoutEvent({
+      id: "evt_live_ok",
+      livemode: true,
+    });
+    liveEvent.data.object = {
+      ...(liveEvent.data.object as object),
+      id: "cs_live_abc123",
+      livemode: true,
+      metadata: { environment: "BITS_LIVE", fund: "Tithes" },
+    } as unknown as Stripe.Event["data"]["object"];
+
+    const result = await processVerifiedStripeWebhookEvent(liveEvent);
+    expect(result).toEqual({ httpStatus: 200, received: true });
+    expect(store.donations.size).toBe(1);
+    expect(store.events.get("evt_live_ok")?.status).toBe("PROCESSED");
+    expect(store.donations.get("cs_live_abc123")?.isTest).toBe(false);
+  });
+
+  it("records a refund against the matching donation", async () => {
+    const result = await processVerifiedStripeWebhookEvent(
+      checkoutEvent({
+        id: "evt_refund_1",
+        type: "refund.created",
+        data: {
+          object: {
+            id: "re_test_1",
+            object: "refund",
+            amount: 2500,
+            currency: "usd",
+            payment_intent: "pi_test_1",
+            status: "succeeded",
+          },
+        },
+      } as Partial<Stripe.Event>),
+    );
+    expect(result).toEqual({ httpStatus: 200, received: true });
+    expect(store.events.get("evt_refund_1")?.status).toBe("PROCESSED");
   });
 
   it("marks unsupported signed event types IGNORED", async () => {

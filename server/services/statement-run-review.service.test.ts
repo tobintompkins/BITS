@@ -8,6 +8,7 @@ import {
 import { getGivingCapabilitiesForRole } from "@/lib/auth/giving-permissions";
 
 type DonationRow = {
+  id?: string;
   organizationId: string;
   donorId: string | null;
   isTest: boolean;
@@ -168,12 +169,16 @@ vi.mock("@/lib/db/prisma", () => ({
         where: {
           organizationId: string;
           isTest: boolean;
-          anonymous: boolean;
-          donorId: { in: string[] };
+          anonymous?: boolean;
+          donorId?: { in: string[] };
           offeringDate: { gte: Date; lt: Date };
         };
       }) =>
-        officialRows({ ...where, anonymous: where.anonymous }),
+        officialRows(where).map((row, index) => ({
+          ...row,
+          id: row.id ?? `gift-${index + 1}`,
+          deductibleAmount: row.totalAmount,
+        })),
     },
     donor: {
       findMany: async ({

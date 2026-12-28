@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/prisma";
 import { getOrCreateUserAccount } from "@/lib/auth/user-account";
 import { parseMemberGiftId } from "@/lib/validation/member-gift-receipt";
 import { findMemberPortalOrganization } from "@/server/repositories/organization.repository";
+import { netGiftsAfterStripeAdjustments } from "@/server/services/stripe-gift-netting.service";
 
 /**
  * Member-facing gift receipt for one owned donation.
@@ -40,6 +41,7 @@ export async function getMemberGiftReceipt(giftId: string | undefined) {
       donorId: donor.id,
     },
     select: {
+      id: true,
       offeringDate: true,
       totalAmount: true,
       deductibleAmount: true,
@@ -58,6 +60,9 @@ export async function getMemberGiftReceipt(giftId: string | undefined) {
     },
   });
   if (!gift) return { status: "NOT_FOUND" as const };
+  const [nettedGift] = await netGiftsAfterStripeAdjustments(organization.id, [
+    gift,
+  ]);
 
   const displayName =
     organization.displayName?.trim() || organization.name.trim();
@@ -80,11 +85,13 @@ export async function getMemberGiftReceipt(giftId: string | undefined) {
       displayName: `${donor.firstName} ${donor.lastName}`.trim(),
     },
     gift: {
-      offeringDate: gift.offeringDate,
-      isTest: gift.isTest,
-      totalAmount: gift.totalAmount.toString(),
-      deductibleAmount: gift.deductibleAmount.toString(),
-      allocations: gift.allocations.map((allocation) => ({
+      offeringDate: nettedGift.offeringDate,
+      isTest: nettedGift.isTest,
+      totalAmount: nettedGift.totalAmount.toString(),
+      deductibleAmount: nettedGift.deductibleAmount.toString(),
+      originalTotalAmount: nettedGift.originalTotalAmount,
+      statusLabel: nettedGift.statusLabel,
+      allocations: nettedGift.allocations.map((allocation) => ({
         fund: allocation.offeringType.name,
         amount: allocation.amount.toString(),
       })),

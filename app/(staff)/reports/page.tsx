@@ -76,7 +76,9 @@ export default async function ReportsPage({
         </p>
         <p className="mt-2 text-xs text-[var(--bits-muted)]">
           Totals cover every matching gift, not only this page. Gift totals are
-          whole gifts. Matching-fund allocation is only the selected fund.
+          net of succeeded refunds and lost disputes. Open disputes are held out
+          of official totals until they are won or lost. Matching-fund
+          allocation is only the selected fund.
         </p>
       </section>
       {data.filters.view === "detail" ? (
@@ -89,6 +91,7 @@ export default async function ReportsPage({
             "Batch",
             "Gift total",
             "Deductible",
+            "Status",
             ...(data.filters.offeringTypeId ? ["Matching fund"] : []),
             "Funds",
           ]}
@@ -105,6 +108,7 @@ export default async function ReportsPage({
             ),
             formatMoney(row.giftTotal),
             formatMoney(row.deductibleAmount),
+            row.statusLabel ?? "Recorded",
             ...(data.filters.offeringTypeId
               ? [formatMoney(row.matchingFundAllocation)]
               : []),

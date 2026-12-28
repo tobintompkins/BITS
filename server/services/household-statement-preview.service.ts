@@ -21,6 +21,10 @@ import {
   statementYearDateRange,
 } from "@/lib/validation/statement-readiness";
 import { findPrimaryOrganization } from "@/server/repositories/organization.repository";
+import {
+  netGiftsAfterStripeAdjustments,
+  officialGiftsOnly,
+} from "@/server/services/stripe-gift-netting.service";
 
 const householdIdSchema = z.string().uuid();
 
@@ -218,6 +222,7 @@ export async function getHouseholdStatementPreview(
           },
           orderBy: [{ offeringDate: "asc" }, { id: "asc" }],
           select: {
+            id: true,
             donorId: true,
             offeringDate: true,
             totalAmount: true,
@@ -243,13 +248,18 @@ export async function getHouseholdStatementPreview(
     membershipsByDonor.set(membership.donor.id, list);
   }
 
-  const includedGifts = gifts.filter((gift) => {
-    if (!gift.donorId) return false;
-    const rows = membershipsByDonor.get(gift.donorId) ?? [];
-    return rows.some((membership) =>
-      householdMembershipCoversOfferingDate(membership, gift.offeringDate),
-    );
-  });
+  const includedGifts = officialGiftsOnly(
+    await netGiftsAfterStripeAdjustments(
+      organization.id,
+      gifts.filter((gift) => {
+        if (!gift.donorId) return false;
+        const rows = membershipsByDonor.get(gift.donorId) ?? [];
+        return rows.some((membership) =>
+          householdMembershipCoversOfferingDate(membership, gift.offeringDate),
+        );
+      }),
+    ),
+  );
 
   const lines = groupPreviewLines(
     includedGifts.flatMap((gift) =>
